@@ -11,8 +11,8 @@ workflows:
         - 'rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9'
     '.github/workflows/test.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78'
-        - 'obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239'
+        - 'jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92'
+        - 'obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
 dependencies:
     'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1':
@@ -25,14 +25,14 @@ dependencies:
         commit: 'sha1-851112458b5f28a29e5bc14a690c3f283d9dcc6f'
         owner_id: 110581826
         repo_id: 321270638
-    'jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78':
-        ref: 'v5.3.0'
-        commit: 'sha1-924e7c586e33d7d4bae9c14e26c5d22e2beb6e78'
+    'jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92':
+        ref: 'v5.5.0'
+        commit: 'sha1-7e2b3c3d1450331892809a84e22e30e3f52c1e92'
         owner_id: 216188
         repo_id: 738284564
-    'obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239':
-        ref: 'v2.9'
-        commit: 'sha1-6b69fcf40e9b5fb17adeb57e4b6ecd020649a239'
+    'obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d':
+        ref: 'v2.10'
+        commit: 'sha1-ca1782ea2c032f531b2c3fc696c447fa4962536d'
         owner_id: 2348618
         repo_id: 516155199
     'release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b':
