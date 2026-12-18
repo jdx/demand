@@ -25,10 +25,10 @@ jobs:
       - run: cargo fmt -- --check
       - run: cargo test --lib --tests
       # Online checks (known-vulnerable actions, impostor commits, stale refs) run
-      # in CI only; locally: JACTIONLINT_ONLINE=1 hk check --all
+      # in CI only; locally: ARBITRE_ONLINE=1 hk check --all
       - run: hk check --all
         env:
-          JACTIONLINT_ONLINE: 1
+          ARBITRE_ONLINE: 1
           GITHUB_TOKEN: ${{ github.token }}
 
   semver:
