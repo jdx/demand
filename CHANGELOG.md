@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.4.4](https://github.com/jdx/demand/compare/v2.4.3...v2.4.4) - 2026-12-24
+
+### Fixed
+
+- *(deps)* update rust crate itertools to 0.16 ([#306](https://github.com/jdx/demand/pull/306))
+
+### Other
+
+- tell agents to end fix replies with a 👍 request ([#309](https://github.com/jdx/demand/pull/309))
+- *(deps)* lock file maintenance ([#307](https://github.com/jdx/demand/pull/307))
+
 ## [2.4.3](https://github.com/jdx/demand/compare/v2.4.2...v2.4.3) - 2026-11-23
 
 ### Fixed
