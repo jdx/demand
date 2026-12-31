@@ -1628,6 +1628,51 @@ mod tests {
         }
     }
 
+    /// The terminal keeps the cursor on its row of the prompt, also when it
+    /// gets shorter and scrolls or drops rows to fit.
+    #[cfg(unix)]
+    #[test]
+    fn a_shorter_terminal_keeps_the_prompt_in_place() {
+        for (above, rows) in [(2, 6), (2, 3), (7, 6), (7, 4), (30, 8), (30, 3)] {
+            let (term, buf) = capture_term();
+            let mut input = Input::new("New value").description("Leave empty to skip");
+            input.term = term;
+            let width = input.term.size().1;
+            input.draw().unwrap();
+            let mut screen = Parser::new(10, width + 20, 0);
+            for i in 0..above {
+                replay(&mut screen, format!("above {i}\n").as_bytes());
+            }
+            let before = snapshot(&buf).len();
+            replay(&mut screen, &snapshot(&buf));
+
+            screen.resize(rows, width);
+            input.frame.set_width(width as usize + 20);
+            input.handle_key('x').unwrap();
+            input.draw().unwrap();
+            replay(&mut screen, &snapshot(&buf)[before..]);
+
+            let contents = screen.screen().contents();
+            for text in ["New value", "Leave empty to skip"] {
+                assert!(
+                    contents.matches(text).count() <= 1,
+                    "{above} above, {rows} rows: {contents}"
+                );
+            }
+            assert!(
+                contents.contains("> x"),
+                "{above} above, {rows} rows: {contents}"
+            );
+            if rows > 4 {
+                let last = format!("above {}\nNew value\nLeave empty to skip\n> x", above - 1);
+                assert!(
+                    contents.contains(&last),
+                    "{above} above, {rows} rows: {contents}"
+                );
+            }
+        }
+    }
+
     /// After a resize, a prompt that wrapped can't be found by a row count
     /// measured at the old width: `Input` doesn't walk back down from the
     /// caret, but clears the screen and draws the frame fresh.
