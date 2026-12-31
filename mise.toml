@@ -1,6 +1,5 @@
 [tools]
 git-cliff = "2"
-cargo-release = "1"
 hk = { version = "latest", minimum_release_age = "0s" }
 cargo-binstall = "latest"
 pkl = "latest"
@@ -50,9 +49,6 @@ alias = ["t", "tests"]
 depends = ["lint"]
 description = "Run tests"
 run = "cargo test --lib --tests"
-
-[tasks.release]
-run = 'cargo release'
 
 [tasks.lint]
 run = ["cargo clippy -- -D warnings", "cargo fmt -- --check"]

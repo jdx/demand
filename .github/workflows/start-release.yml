@@ -1,0 +1,35 @@
+# Starts a release from the newest commit on main that passed CI, on a branch of
+# its own, and then release-plz.yml, which tests, publishes and merges it back.
+name: start-release
+
+on:
+  schedule:
+    # Every day, but only if a release is due. communique.toml says when.
+    - cron: "0 10 * * *"
+  # By hand, a release starts whenever the crate has changed.
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: Replace an unpublished release even if its checks passed
+        type: boolean
+        default: false
+      dry-run:
+        description: Only show what would happen
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  start:
+    if: github.repository == 'jdx/demand'
+    permissions:
+      contents: read
+      actions: write # starts release-plz.yml
+    uses: jdx/communique/.github/workflows/shared-start.yml@4d5d57e85be1c0213f86ee321747bea48c0634ea # v1.18.2
+    with:
+      publish-workflow: release-plz.yml
+      replace: ${{ inputs.replace || false }}
+      dry-run: ${{ inputs.dry-run || false }}
+    secrets:
+      token: ${{ secrets.RELEASE_PLZ_TOKEN }}

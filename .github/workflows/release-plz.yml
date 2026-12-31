@@ -1,35 +1,86 @@
-name: release-plz
+# Tests the commit of a release branch, publishes it once the release site has
+# let it through, and merges it back into main. start-release.yml makes the
+# branch and starts this.
+#
+# This doesn't use release-plz. The file keeps its name because crates.io only
+# lets this workflow file publish the crate.
+#
+# If a run stops halfway, repeat its failed jobs: a crate that is out already
+# isn't published twice. To change a release that isn't out, merge the fix into
+# main and run start-release.yml with `replace`. Once the tag exists, a run only
+# tests the branch and merges it back, so a conflict with main can be resolved on
+# the release branch, followed by a new run.
+name: Publish release
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Release branch, such as release/2.5.0
+        required: true
+        type: string
 
 permissions: {}
 
-# Never cancel a release that is already running.
+# A run that waits for its confirmation holds this. Reject it there to let a
+# newer one through.
 concurrency:
-  group: release-plz
+  group: publish-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
-  release-plz:
+  # Tells the release site which commit this run publishes. All later jobs use it.
+  plan:
+    if: github.repository == 'jdx/demand' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     permissions:
-      contents: write
-      pull-requests: write
-      id-token: write # crates.io trusted publishing
+      contents: read
+      id-token: write # signs in to the release site
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
+      publish: ${{ steps.release.outputs.publish }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/communique/release-commit@4d5d57e85be1c0213f86ee321747bea48c0634ea # v1.18.2
+        id: release
         with:
-          persist-credentials: false
-          fetch-depth: 0
-      # Trades this job's OIDC identity for a short-lived crates.io token.
-      - name: Authenticate to crates.io
-        id: crates-io-auth
-        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
-      - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
+          branch: ${{ inputs.branch }}
+          site: https://releases.jdx.dev
+
+  test:
+    needs: plan
+    permissions:
+      contents: read
+    uses: $/.github/workflows/test.yml
+    with:
+      ref: ${{ needs.plan.outputs.commit }}
+      publish: ${{ needs.plan.outputs.publish == 'true' }}
+
+  # Compiles the crate, writes the notes, has the changes reviewed for obvious
+  # malware, waits in the environment `release` until the maintainer confirms this
+  # commit, publishes it, and merges it back.
+  #
+  # The site only accepts reports if every workflow of another repository is
+  # called by its full commit.
+  release:
+    needs: [plan, test]
+    permissions:
+      contents: read
+      id-token: write # signs in to crates.io, Claude and the release site
+      issues: read
+      pull-requests: read
+    uses: jdx/communique/.github/workflows/shared-crates.yml@4d5d57e85be1c0213f86ee321747bea48c0634ea # v1.18.2
+    with:
+      branch: ${{ inputs.branch }}
+      commit: ${{ needs.plan.outputs.commit }}
+      tag: ${{ needs.plan.outputs.tag }}
+      publish: ${{ needs.plan.outputs.publish == 'true' }}
+      site: https://releases.jdx.dev
+      # Dollars.
+      max-cost: "5"
+      anthropic-federation-rule-id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+      anthropic-organization-id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+    secrets:
+      token: ${{ secrets.RELEASE_PLZ_TOKEN }}

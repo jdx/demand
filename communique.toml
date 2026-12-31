@@ -1,0 +1,19 @@
+context = "demand is a Rust library of prompts for command-line applications: text input, confirmation, single and multiple selection, lists, dialogs and spinners, with themes. Its readers are Rust developers who use the crate."
+
+system_extra = """
+Credit only people other than @jdx. @jdx maintains demand and writes most changes, so never credit @jdx: no "(@jdx)", "by @jdx", or thanks to @jdx. Credit by username anyone else who wrote a change or is named in its description as a co-author or as the person who reported the problem, also on a bullet for a change @jdx wrote. Only a bullet with no one else to credit ends with its PR link and no username.
+"""
+
+[defaults]
+emoji = false
+
+[release]
+# From the commits since the last release that change what the crate contains.
+version = "cargo"
+title = "chore: release v{version}"
+labels = ["release"]
+checks = ["test-ci"]
+# The daily run of start-release.yml starts a release only then. Half a day is
+# subtracted, so that a release from just after that run's time isn't late.
+every = "7d"
+types = ["feat", "fix"]
