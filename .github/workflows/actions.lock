@@ -4,7 +4,7 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/release-plz.yml':
-        - 'jdx/communique@4d5d57e85be1c0213f86ee321747bea48c0634ea'
+        - 'jdx/communique@f15a0595252d3ef3b58cf1c48d82680421cc0917'
     '.github/workflows/start-release.yml': []
     '.github/workflows/test.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -17,9 +17,9 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'jdx/communique@4d5d57e85be1c0213f86ee321747bea48c0634ea':
-        ref: 'v1.18.2'
-        commit: 'sha1-4d5d57e85be1c0213f86ee321747bea48c0634ea'
+    'jdx/communique@f15a0595252d3ef3b58cf1c48d82680421cc0917':
+        ref: 'v1.19.0'
+        commit: 'sha1-f15a0595252d3ef3b58cf1c48d82680421cc0917'
         owner_id: 216188
         repo_id: 1155542902
     'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28':

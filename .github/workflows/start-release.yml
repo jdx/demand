@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
       actions: write # starts release-plz.yml
-    uses: jdx/communique/.github/workflows/shared-start.yml@4d5d57e85be1c0213f86ee321747bea48c0634ea # v1.18.2
+    uses: jdx/communique/.github/workflows/shared-start.yml@f15a0595252d3ef3b58cf1c48d82680421cc0917 # v1.19.0
     with:
       publish-workflow: release-plz.yml
       replace: ${{ inputs.replace || false }}

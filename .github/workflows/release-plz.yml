@@ -43,7 +43,7 @@ jobs:
       commit: ${{ steps.release.outputs.commit }}
       publish: ${{ steps.release.outputs.publish }}
     steps:
-      - uses: jdx/communique/release-commit@4d5d57e85be1c0213f86ee321747bea48c0634ea # v1.18.2
+      - uses: jdx/communique/release-commit@f15a0595252d3ef3b58cf1c48d82680421cc0917 # v1.19.0
         id: release
         with:
           branch: ${{ inputs.branch }}
@@ -71,7 +71,7 @@ jobs:
       id-token: write # signs in to crates.io, Claude and the release site
       issues: read
       pull-requests: read
-    uses: jdx/communique/.github/workflows/shared-crates.yml@4d5d57e85be1c0213f86ee321747bea48c0634ea # v1.18.2
+    uses: jdx/communique/.github/workflows/shared-crates.yml@f15a0595252d3ef3b58cf1c48d82680421cc0917 # v1.19.0
     with:
       branch: ${{ inputs.branch }}
       commit: ${{ needs.plan.outputs.commit }}
