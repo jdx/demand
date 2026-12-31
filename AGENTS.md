@@ -6,7 +6,7 @@ Never tag, publish or bump the version by hand. `start-release.yml` cuts `releas
 - Never squash or rebase a release pull request, never force-push its branch, and never merge it by hand: the tag has to stay in `main`'s history.
 - The version comes from the conventional commits since the last release: `feat` raises the minor version, `!` the major one, anything else that changes the crate the patch version. CI's `semver` job checks that a pull request's title fits its API changes. After changing the title, repeat that job.
 - `Cargo.lock` is committed, because the crate is packed twice, before and after the confirmation, and both have to be the same.
-- If a check of the release fails, fix it on `main` and start the release again once CI has passed there. If the version changes by that, close the old release pull request first. If publishing stops halfway, repeat the failed jobs of that run.
+- If a check of the release fails, fix it on `main`, and once CI has passed there, run `start-release.yml` with `replace`. Without it, a release whose pull request passed is kept as it is. If the version changes by that, close the old release pull request first. If publishing stops halfway, repeat the failed jobs of that run.
 
 ## Replies about fixes
 
