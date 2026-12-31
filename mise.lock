@@ -89,53 +89,6 @@ url = "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.31.0/ca
 url_api = "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/assets/911789675"
 provenance = "github-attestations"
 
-[[tools.cargo-release]]
-version = "1.1.7"
-backend = "github:crate-ci/cargo-release"
-specifiers = ["1"]
-
-[tools.cargo-release."platforms.linux-arm64"]
-checksum = "sha256:5fe8e87ad62dcb5e517f1504aa79b81022599b19b0cadb066af07d0996b0b90a"
-url = "https://github.com/crate-ci/cargo-release/releases/download/v1.1.7/cargo-release-v1.1.7-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/crate-ci/cargo-release/releases/assets/662701046"
-provenance = "github-attestations"
-
-[tools.cargo-release."platforms.linux-arm64-musl"]
-checksum = "sha256:5fe8e87ad62dcb5e517f1504aa79b81022599b19b0cadb066af07d0996b0b90a"
-url = "https://github.com/crate-ci/cargo-release/releases/download/v1.1.7/cargo-release-v1.1.7-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/crate-ci/cargo-release/releases/assets/662701046"
-provenance = "github-attestations"
-
-[tools.cargo-release."platforms.linux-x64"]
-checksum = "sha256:9e04ae8b068f52788ce301cabaf34c4b3f0c945793d02c88442b561073f6bdb1"
-url = "https://github.com/crate-ci/cargo-release/releases/download/v1.1.7/cargo-release-v1.1.7-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/crate-ci/cargo-release/releases/assets/662700706"
-provenance = "github-attestations"
-
-[tools.cargo-release."platforms.linux-x64-musl"]
-checksum = "sha256:9e04ae8b068f52788ce301cabaf34c4b3f0c945793d02c88442b561073f6bdb1"
-url = "https://github.com/crate-ci/cargo-release/releases/download/v1.1.7/cargo-release-v1.1.7-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/crate-ci/cargo-release/releases/assets/662700706"
-provenance = "github-attestations"
-
-[tools.cargo-release."platforms.macos-arm64"]
-checksum = "sha256:39e1121c5e9671b0ff4703692b7ce2d9576c540118869091b7ad85a15187d129"
-url = "https://github.com/crate-ci/cargo-release/releases/download/v1.1.7/cargo-release-v1.1.7-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/crate-ci/cargo-release/releases/assets/662705905"
-provenance = "github-attestations"
-
-[tools.cargo-release."platforms.macos-x64"]
-checksum = "sha256:9abd1bb84a581e982e4ae00a4c4413c14657b4cba8cd76b0eb003e00fe361a7a"
-url = "https://github.com/crate-ci/cargo-release/releases/download/v1.1.7/cargo-release-v1.1.7-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/crate-ci/cargo-release/releases/assets/662704962"
-provenance = "github-attestations"
-
-[tools.cargo-release."platforms.windows-x64"]
-checksum = "sha256:7b67996840ec6d2fd8e78c67281d8807950818869f6d09e0c9678897b48f9837"
-url = "https://github.com/crate-ci/cargo-release/releases/download/v1.1.7/cargo-release-v1.1.7-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/crate-ci/cargo-release/releases/assets/662704668"
-provenance = "github-attestations"
-
 [[tools."cargo:cargo-tarpaulin"]]
 version = "0.27.3"
 backend = "cargo:cargo-tarpaulin"

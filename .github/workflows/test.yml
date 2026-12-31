@@ -3,10 +3,20 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: Release commit to test
+        type: string
+      publish:
+        description: This commit is about to be published
+        type: boolean
+        default: false
 permissions:
   contents: read
+# Runs on main aren't cancelled: a release starts from a commit that passed.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: test-${{ github.workflow }}-${{ inputs.ref || github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
   test:
@@ -18,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
@@ -37,8 +48,47 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # The baseline below is the merge commit's base-branch parent.
+          fetch-depth: 0
+          ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
+      # The version is only raised on the release branch, so a pull request is
+      # compared with its base branch, and its title says how big the change may
+      # be. The checkout is the merge commit, and its first parent is the base.
+      #
+      # The title comes from GitHub, not from the event: after changing it, it's
+      # enough to repeat this job. If it's changed again later, the check before
+      # the release still finds the change.
+      - name: Read the size of the change from the title
+        id: title
+        if: github.event_name == 'pull_request'
+        run: |
+          title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title)
+          breaking='^[a-z]+(\([^)]*\))?!: '
+          feature='^feat(\([^)]*\))?: '
+          if [[ $title =~ $breaking ]]; then
+            echo "The title says that this breaks something, so there is nothing to check."
+          elif [[ $title =~ $feature ]]; then
+            echo "release-type=minor" >>"$GITHUB_OUTPUT"
+          else
+            echo "release-type=patch" >>"$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+      - name: Check that the title allows the API changes
+        if: steps.title.outputs.release-type
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
+        with:
+          baseline-rev: HEAD^1
+          release-type: ${{ steps.title.outputs.release-type }}
+      # The version of a release comes from the commit messages. This compares it
+      # with the newest version on crates.io, in case one of them left something
+      # out. Not once the release is out: a conflict with main may have brought in
+      # changes for the next one.
+      - name: Check that the version of the release allows its API changes
+        if: inputs.publish
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
 
   test-ci:
     runs-on: ubuntu-latest
