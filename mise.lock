@@ -3,43 +3,43 @@
 lockfile_version = 2
 
 [[tools.arbitre]]
-version = "3.1.0"
+version = "3.2.0"
 backend = "packslip:github.com/jdx/arbitre"
 specifiers = ["latest"]
 
 [tools.arbitre."platforms.linux-arm64"]
-checksum = "sha256:e0adaa491c40591e6220c27c305124bcf9dde8d0c8dfd9264965a92e7b893156"
-url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_arm64.tar.gz"
+checksum = "sha256:3e2674a588bcec47047b0a722b144e0712b04f93f629ad6ee4b0234356c37894"
+url = "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_linux_arm64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [tools.arbitre."platforms.linux-arm64-musl"]
-checksum = "sha256:e0adaa491c40591e6220c27c305124bcf9dde8d0c8dfd9264965a92e7b893156"
-url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_arm64.tar.gz"
+checksum = "sha256:3e2674a588bcec47047b0a722b144e0712b04f93f629ad6ee4b0234356c37894"
+url = "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_linux_arm64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [tools.arbitre."platforms.linux-x64"]
-checksum = "sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
-url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz"
+checksum = "sha256:6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3"
+url = "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_linux_amd64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [tools.arbitre."platforms.linux-x64-musl"]
-checksum = "sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
-url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz"
+checksum = "sha256:6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3"
+url = "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_linux_amd64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [tools.arbitre."platforms.macos-arm64"]
-checksum = "sha256:930459d98e3006c5d1db3758971975f080d2e49600415a48c856d95f023f52e4"
-url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_arm64.tar.gz"
+checksum = "sha256:0350a73ab4ee32768699dcdf3d0d89c098061762304cc693d5ae707a78a295d8"
+url = "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_darwin_arm64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [tools.arbitre."platforms.macos-x64"]
-checksum = "sha256:577a2c74be1db0b5051e024729a4c13ed2502eeb9cd6c3e703c5f6d57ba8cfcc"
-url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_amd64.tar.gz"
+checksum = "sha256:7ecc7a5ddd94ab933d98d04c0f44cbc09497742201720644562634e39223b437"
+url = "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_darwin_amd64.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [tools.arbitre."platforms.windows-x64"]
-checksum = "sha256:90d7462c40342aff12c4205a388a400aa91ebeda896801b99ade879dbbd8f2fa"
-url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_windows_amd64.zip"
+checksum = "sha256:1af8bad7262085d246185c14e350d49a0e4763281e0a087b59935dbac91a8653"
+url = "https://github.com/jdx/arbitre/releases/download/v3.2.0/arbitre_3.2.0_windows_amd64.zip"
 signer = "sigstore-oidc:https://github.com/jdx/arbitre/.github/workflows/release-v3.yaml"
 
 [[tools.cargo-binstall]]
