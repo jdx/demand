@@ -59,6 +59,11 @@ mod capture {
             self.processor.advance(&mut self.term, bytes);
         }
 
+        pub fn resize(&mut self, rows: u16, cols: u16) {
+            self.term
+                .resize(CrosswordsSize::new(cols as usize, rows as usize));
+        }
+
         pub fn screen(&self) -> Screen<'_> {
             Screen { term: &self.term }
         }

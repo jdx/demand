@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 const BEGIN: &[u8] = b"\x1b[?2026h";
-const CLEAR_SCREEN: &[u8] = b"\r\x1b[2J\r\x1b[H";
+const CLEAR_SCREEN: &[u8] = b"\x1b[2J";
 
 #[test]
 fn resize_child_scenario() {
@@ -92,8 +92,8 @@ fn resize_redraws_without_keyboard_input() {
         String::from_utf8_lossy(&output).escape_debug()
     );
     assert!(
-        frame(&output, 1).is_some_and(|redraw| occurrences(redraw, CLEAR_SCREEN) == 1),
-        "resize redraw did not reset the viewport: {}",
+        frame(&output, 1).is_some_and(|redraw| occurrences(redraw, CLEAR_SCREEN) == 0),
+        "resize redraw cleared what was above the prompt: {}",
         String::from_utf8_lossy(&output).escape_debug()
     );
 }

@@ -142,8 +142,7 @@ impl<'a> List<'a> {
                     self.term.clear_line()?;
                 }
                 if reset_viewport {
-                    self.term.clear_screen()?;
-                    self.frame.forget();
+                    self.frame.reset_after_resize(&self.term, 0)?;
                     reset_viewport = false;
                 }
                 let output = self.render()?;

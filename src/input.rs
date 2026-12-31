@@ -1067,12 +1067,8 @@ impl<'a> Input<'a> {
             return Ok(());
         }
         if self.frame.resized(&self.term) {
-            // The caret-to-end distance was measured at the old width, and
-            // the terminal has reflowed the rows it counted, so it can't be
-            // used to find the frame. Start over from a clear screen, as
-            // `Select` does on a resize.
-            self.term.clear_screen()?;
-            self.frame.forget();
+            self.frame
+                .reset_after_resize(&self.term, self.rows_below_caret)?;
             self.rows_below_caret = 0;
         } else {
             self.reset_cursor_to_end()?;
@@ -1592,9 +1588,118 @@ mod tests {
         );
     }
 
-    /// After a resize, `Input` doesn't walk back down from the caret by a
-    /// row count measured at the old width: it clears the screen and
-    /// draws the frame fresh.
+    /// A prompt that wraps at neither width is redrawn where it was, and
+    /// what was printed above it stays.
+    #[cfg(unix)]
+    #[test]
+    fn a_resize_keeps_what_is_above_the_prompt() {
+        for change in [-1, 1] {
+            let (term, buf) = capture_term();
+            let mut input = Input::new("New value").description("Leave empty to skip");
+            input.term = term;
+            let width = input.term.size().1;
+            input.draw().unwrap();
+
+            input
+                .frame
+                .set_width((width as isize + change * 20) as usize);
+            input.handle_key('x').unwrap();
+            input.draw().unwrap();
+
+            let mut resized = Parser::new(24, width, 0);
+            replay(&mut resized, b"[1/2] TOKEN\nnotes\n");
+            replay(&mut resized, &snapshot(&buf));
+            let mut fresh = Parser::new(24, width, 0);
+            replay(&mut fresh, b"[1/2] TOKEN\nnotes\n");
+            let (term, buf) = capture_term();
+            input.term = term;
+            input.frame.forget();
+            input.rows_below_caret = 0;
+            input.draw().unwrap();
+            replay(&mut fresh, &snapshot(&buf));
+
+            let contents = resized.screen().contents();
+            assert!(contents.contains("[1/2] TOKEN\nnotes\n"), "{contents}");
+            assert_eq!(contents, fresh.screen().contents());
+            assert_eq!(
+                resized.screen().cursor_position(),
+                fresh.screen().cursor_position()
+            );
+        }
+    }
+
+    /// How far a tab reaches isn't measured, so a line with one may have
+    /// wrapped.
+    #[cfg(unix)]
+    #[test]
+    fn a_resize_clears_the_screen_for_a_prompt_with_a_tab() {
+        // The second one is a change of height only
+        for change in [20, 0] {
+            let (term, buf) = capture_term();
+            let mut input = Input::new("New\tvalue");
+            input.term = term;
+            let width = input.term.size().1 as usize;
+            input.draw().unwrap();
+            let before = snapshot(&buf).len();
+
+            input.frame.set_width(width + change);
+            input
+                .frame
+                .reset_after_resize(&input.term, input.rows_below_caret)
+                .unwrap();
+            let reset = String::from_utf8_lossy(&snapshot(&buf)[before..]).to_string();
+            assert!(reset.contains("\x1b[2J"), "{}", reset.escape_debug());
+        }
+    }
+
+    /// The terminal keeps the cursor on its row of the prompt, also when it
+    /// gets shorter and scrolls or drops rows to fit.
+    #[cfg(unix)]
+    #[test]
+    fn a_shorter_terminal_keeps_the_prompt_in_place() {
+        for (above, rows) in [(2, 6), (2, 3), (7, 6), (7, 4), (30, 8), (30, 3)] {
+            let (term, buf) = capture_term();
+            let mut input = Input::new("New value").description("Leave empty to skip");
+            input.term = term;
+            let width = input.term.size().1;
+            input.draw().unwrap();
+            let mut screen = Parser::new(10, width + 20, 0);
+            for i in 0..above {
+                replay(&mut screen, format!("above {i}\n").as_bytes());
+            }
+            let before = snapshot(&buf).len();
+            replay(&mut screen, &snapshot(&buf));
+
+            screen.resize(rows, width);
+            input.frame.set_width(width as usize + 20);
+            input.handle_key('x').unwrap();
+            input.draw().unwrap();
+            replay(&mut screen, &snapshot(&buf)[before..]);
+
+            let contents = screen.screen().contents();
+            for text in ["New value", "Leave empty to skip"] {
+                assert!(
+                    contents.matches(text).count() <= 1,
+                    "{above} above, {rows} rows: {contents}"
+                );
+            }
+            assert!(
+                contents.contains("> x"),
+                "{above} above, {rows} rows: {contents}"
+            );
+            if rows > 4 {
+                let last = format!("above {}\nNew value\nLeave empty to skip\n> x", above - 1);
+                assert!(
+                    contents.contains(&last),
+                    "{above} above, {rows} rows: {contents}"
+                );
+            }
+        }
+    }
+
+    /// After a resize, a prompt that wrapped can't be found by a row count
+    /// measured at the old width: `Input` doesn't walk back down from the
+    /// caret, but clears the screen and draws the frame fresh.
     #[cfg(unix)]
     #[test]
     fn a_resize_redraws_from_a_clear_screen() {
