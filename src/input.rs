@@ -1067,12 +1067,8 @@ impl<'a> Input<'a> {
             return Ok(());
         }
         if self.frame.resized(&self.term) {
-            // The caret-to-end distance was measured at the old width, and
-            // the terminal has reflowed the rows it counted, so it can't be
-            // used to find the frame. Start over from a clear screen, as
-            // `Select` does on a resize.
-            self.term.clear_screen()?;
-            self.frame.forget();
+            self.frame
+                .reset_after_resize(&self.term, self.rows_below_caret)?;
             self.rows_below_caret = 0;
         } else {
             self.reset_cursor_to_end()?;
@@ -1592,9 +1588,49 @@ mod tests {
         );
     }
 
-    /// After a resize, `Input` doesn't walk back down from the caret by a
-    /// row count measured at the old width: it clears the screen and
-    /// draws the frame fresh.
+    /// A prompt that wraps at neither width is redrawn where it was, and
+    /// what was printed above it stays.
+    #[cfg(unix)]
+    #[test]
+    fn a_resize_keeps_what_is_above_the_prompt() {
+        for change in [-1, 1] {
+            let (term, buf) = capture_term();
+            let mut input = Input::new("New value").description("Leave empty to skip");
+            input.term = term;
+            let width = input.term.size().1;
+            input.draw().unwrap();
+
+            input
+                .frame
+                .set_width((width as isize + change * 20) as usize);
+            input.handle_key('x').unwrap();
+            input.draw().unwrap();
+
+            let mut resized = Parser::new(24, width, 0);
+            replay(&mut resized, b"[1/2] TOKEN\nnotes\n");
+            replay(&mut resized, &snapshot(&buf));
+            let mut fresh = Parser::new(24, width, 0);
+            replay(&mut fresh, b"[1/2] TOKEN\nnotes\n");
+            let (term, buf) = capture_term();
+            input.term = term;
+            input.frame.forget();
+            input.rows_below_caret = 0;
+            input.draw().unwrap();
+            replay(&mut fresh, &snapshot(&buf));
+
+            let contents = resized.screen().contents();
+            assert!(contents.contains("[1/2] TOKEN\nnotes\n"), "{contents}");
+            assert_eq!(contents, fresh.screen().contents());
+            assert_eq!(
+                resized.screen().cursor_position(),
+                fresh.screen().cursor_position()
+            );
+        }
+    }
+
+    /// After a resize, a prompt that wrapped can't be found by a row count
+    /// measured at the old width: `Input` doesn't walk back down from the
+    /// caret, but clears the screen and draws the frame fresh.
     #[cfg(unix)]
     #[test]
     fn a_resize_redraws_from_a_clear_screen() {

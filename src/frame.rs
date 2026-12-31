@@ -53,6 +53,40 @@ impl Frame {
         !self.last.is_empty() && self.width != term.size().1 as usize
     }
 
+    /// Get rid of the frame after a resize, so that the next one is drawn
+    /// fresh. `rows_below` is how far the cursor sits above the frame's end.
+    ///
+    /// A frame whose lines fit in the terminal both before and after still
+    /// has its rows where they were, relative to the cursor. Only the frame
+    /// is cleared then, and what was printed above it stays. A line that
+    /// wrapped may have been reflowed or not, depending on the terminal, so
+    /// the frame can't be found and the whole screen is cleared.
+    pub(crate) fn reset_after_resize(&mut self, term: &Term, rows_below: usize) -> io::Result<()> {
+        if self.last.is_empty() {
+            return Ok(());
+        }
+        let width = term.size().1 as usize;
+        let narrowest = width.min(self.width);
+        let wrapped = self
+            .last
+            .split('\n')
+            .any(|line| crate::height::rows_for(line, narrowest) > 1);
+        if wrapped && width != self.width {
+            term.clear_screen()?;
+        } else {
+            // From the cursor up, not from the frame's end: a terminal that
+            // got shorter can have dropped the rows below the cursor.
+            let rows_up = self.height(term).saturating_sub(rows_below);
+            if rows_up > 0 {
+                term.move_cursor_up(rows_up)?;
+            }
+            term.write_str("\r")?;
+            term.clear_to_end_of_screen()?;
+        }
+        self.forget();
+        Ok(())
+    }
+
     /// Pretend the frame was drawn at `width`, to exercise resize handling
     /// with a terminal whose size can't change.
     #[cfg(all(test, unix))]

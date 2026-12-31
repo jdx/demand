@@ -250,8 +250,7 @@ impl<'a, T> GridSelect<'a, T> {
             let term = self.term.clone();
             crate::synchronized_output::run(&term, || {
                 if reset_viewport {
-                    self.term.clear_screen()?;
-                    self.frame.forget();
+                    self.frame.reset_after_resize(&self.term, 0)?;
                     reset_viewport = false;
                 }
                 self.redraw()
