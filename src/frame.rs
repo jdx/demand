@@ -60,7 +60,8 @@ impl Frame {
     /// has its rows where they were, relative to the cursor. Only the frame
     /// is cleared then, and what was printed above it stays. A line that
     /// wrapped may have been reflowed or not, depending on the terminal, so
-    /// the frame can't be found and the whole screen is cleared.
+    /// the frame can't be found and the whole screen is cleared. A line with a
+    /// tab counts as wrapped, because `rows_for` doesn't measure tabs.
     pub(crate) fn reset_after_resize(&mut self, term: &Term, rows_below: usize) -> io::Result<()> {
         if self.last.is_empty() {
             return Ok(());
@@ -70,7 +71,7 @@ impl Frame {
         let wrapped = self
             .last
             .split('\n')
-            .any(|line| crate::height::rows_for(line, narrowest) > 1);
+            .any(|line| line.contains('\t') || crate::height::rows_for(line, narrowest) > 1);
         if wrapped && width != self.width {
             term.clear_screen()?;
         } else {

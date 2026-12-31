@@ -1628,6 +1628,24 @@ mod tests {
         }
     }
 
+    /// How far a tab reaches isn't measured, so a line with one may have
+    /// wrapped.
+    #[cfg(unix)]
+    #[test]
+    fn a_resize_clears_the_screen_for_a_prompt_with_a_tab() {
+        let (term, buf) = capture_term();
+        let mut input = Input::new("New\tvalue");
+        input.term = term;
+        let width = input.term.size().1 as usize;
+        input.draw().unwrap();
+        let before = snapshot(&buf).len();
+
+        input.frame.set_width(width + 20);
+        input.draw().unwrap();
+        let redraw = String::from_utf8_lossy(&snapshot(&buf)[before..]).to_string();
+        assert!(redraw.contains("\x1b[2J"), "{}", redraw.escape_debug());
+    }
+
     /// The terminal keeps the cursor on its row of the prompt, also when it
     /// gets shorter and scrolls or drops rows to fit.
     #[cfg(unix)]
