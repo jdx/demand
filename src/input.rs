@@ -1633,17 +1633,23 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_resize_clears_the_screen_for_a_prompt_with_a_tab() {
-        let (term, buf) = capture_term();
-        let mut input = Input::new("New\tvalue");
-        input.term = term;
-        let width = input.term.size().1 as usize;
-        input.draw().unwrap();
-        let before = snapshot(&buf).len();
+        // The second one is a change of height only
+        for change in [20, 0] {
+            let (term, buf) = capture_term();
+            let mut input = Input::new("New\tvalue");
+            input.term = term;
+            let width = input.term.size().1 as usize;
+            input.draw().unwrap();
+            let before = snapshot(&buf).len();
 
-        input.frame.set_width(width + 20);
-        input.draw().unwrap();
-        let redraw = String::from_utf8_lossy(&snapshot(&buf)[before..]).to_string();
-        assert!(redraw.contains("\x1b[2J"), "{}", redraw.escape_debug());
+            input.frame.set_width(width + change);
+            input
+                .frame
+                .reset_after_resize(&input.term, input.rows_below_caret)
+                .unwrap();
+            let reset = String::from_utf8_lossy(&snapshot(&buf)[before..]).to_string();
+            assert!(reset.contains("\x1b[2J"), "{}", reset.escape_debug());
+        }
     }
 
     /// The terminal keeps the cursor on its row of the prompt, also when it
