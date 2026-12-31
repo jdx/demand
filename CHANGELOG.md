@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.4.5](https://github.com/jdx/demand/compare/v2.4.4...v2.4.5) - 2026-12-31
+
+### Fixed
+
+- keep what is above a prompt when the terminal is resized ([#314](https://github.com/jdx/demand/pull/314))
+
 ## [2.4.4](https://github.com/jdx/demand/compare/v2.4.3...v2.4.4) - 2026-12-24
 
 ### Fixed
