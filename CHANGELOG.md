@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.5.0](https://github.com/jdx/demand/compare/v2.4.5...v2.5.0) - 2027-01-01
+
+### Added
+
+- Control live prompts and skip conditional wizard steps ([#322](https://github.com/jdx/demand/pull/322))
+
 ## [2.4.5](https://github.com/jdx/demand/compare/v2.4.4...v2.4.5) - 2026-12-31
 
 ### Fixed
