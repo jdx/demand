@@ -14,21 +14,13 @@ use crate::{
 ///
 /// # Example
 /// ```rust
-/// use demand::{DemandOption, List};
+/// use demand::List;
 ///
 /// let list = List::new("Toppings")
-///   .description("Select your toppings")
-///   .min(1)
-///   .max(4)
+///   .description("Available toppings")
 ///   .filterable(true)
-///   .option(DemandOption::new("Lettuce").selected(true))
-///   .option(DemandOption::new("Tomatoes").selected(true))
-///   .option(DemandOption::new("Charm Sauce"))
-///   .option(DemandOption::new("Jalapenos").label("Jalapeños"))
-///   .option(DemandOption::new("Cheese"))
-///   .option(DemandOption::new("Vegan Cheese"))
-///   .option(DemandOption::new("Nutella"));
-/// let toppings = match list.run() {
+///   .items(&["Lettuce", "Tomatoes", "Cheese"]);
+/// match list.run() {
 ///   Ok(_) => {},
 ///   Err(e) => {
 ///       if e.kind() == std::io::ErrorKind::Interrupted {
