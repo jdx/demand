@@ -19,6 +19,15 @@ fn prompt_handle_child_scenario() {
 
     use demand::{Confirm, DemandOption, Input, Select};
     let scenario = std::env::var("DEMAND_HANDLE_PTY_SCENARIO").unwrap();
+    if matches!(scenario.as_str(), "escape-enter" | "escape-utf8") {
+        let input = Input::new("Cancel input").deadline(Instant::now() + Duration::from_secs(5));
+        assert_eq!(
+            input.run().unwrap_err().kind(),
+            std::io::ErrorKind::Interrupted
+        );
+        eprintln!("Cancelled input");
+        std::process::exit(0);
+    }
     if matches!(scenario.as_str(), "plain" | "keys") {
         let mut input = Input::new("Navigation keys");
         if scenario == "keys" {
@@ -133,6 +142,18 @@ fn navigation_and_function_keys_do_not_insert_text() {
     }
 }
 
+#[test]
+fn escape_before_enter_or_utf8_cancels() {
+    for scenario in ["escape-enter", "escape-utf8"] {
+        run_scenario(
+            scenario,
+            b"Cancel input",
+            b"Cancelled input",
+            "Cancelled input",
+        );
+    }
+}
+
 fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) -> Vec<u8> {
     let pair = native_pty_system()
         .openpty(PtySize {
@@ -174,6 +195,16 @@ fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) 
         writer.write_all(b"y\n").unwrap();
         writer.flush().unwrap();
     }
+    if scenario.starts_with("escape-") {
+        writer
+            .write_all(if scenario == "escape-enter" {
+                b"\x1b\r"
+            } else {
+                "\x1bé".as_bytes()
+            })
+            .unwrap();
+        writer.flush().unwrap();
+    }
     if matches!(scenario, "plain" | "keys") {
         if scenario == "keys" {
             // Split a modified arrow across reads. Neither part should
@@ -181,7 +212,7 @@ fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) 
             writer.write_all(b"\x1b[1;").unwrap();
             writer.flush().unwrap();
             thread::sleep(Duration::from_millis(30));
-            writer.write_all(b"5A").unwrap();
+            writer.write_all(b"5Aone\x1b\x7ftwo\x1b\x08").unwrap();
         }
         let mut keys = b"\x1b[[A\x1b[[B\x1b[[C\x1b[[D\x1b[[E".to_vec();
         keys.extend(if scenario == "keys" {
@@ -194,8 +225,10 @@ fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) 
     }
     let drew_update = wait_for(&rx, &mut output, updated);
 
-    writer.write_all(b"\r").expect("submit prompt");
-    writer.flush().expect("flush input");
+    if !scenario.starts_with("escape-") {
+        writer.write_all(b"\r").expect("submit prompt");
+        writer.flush().expect("flush input");
+    }
     drop(writer);
     // If the prompt missed the update or the Enter, it's still waiting for
     // input and would never exit: stop it so the assertions below can say

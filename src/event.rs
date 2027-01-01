@@ -173,8 +173,20 @@ mod unix {
                     .filter(|end| deadline.is_none_or(|d| *end < d));
                 let ready = match wait_readable(&fds, until.or(deadline)) {
                     Err(e) if e.kind() == io::ErrorKind::TimedOut && until.is_some() => {
-                        let (_, seq) = self.escape.take().unwrap();
-                        return Ok(Event::Key(escape_key(seq)));
+                        // A redraw may have used the remaining time while
+                        // the terminal queued the rest of the key.
+                        remaining(deadline)?;
+                        let mut pending: libc::c_int = 0;
+                        // SAFETY: FIONREAD writes one int to pending.
+                        if unsafe { libc::ioctl(input, libc::FIONREAD, &mut pending) } < 0 {
+                            return Err(io::Error::last_os_error());
+                        }
+                        if pending == 0 {
+                            let (_, seq) = self.escape.take().unwrap();
+                            return Ok(Event::Key(escape_key(seq)));
+                        }
+                        // Let poll/select report updates and resizes too.
+                        wait_readable(&fds, deadline)?
                     }
                     result => result?,
                 };
@@ -202,13 +214,21 @@ mod unix {
                         }
                         return Err(io::ErrorKind::Interrupted.into());
                     }
-                    // A control key following Escape must not turn an
-                    // attempted cancellation into a submission.
-                    if byte.is_ascii_control()
-                        && self.escape.as_ref().is_some_and(|(_, seq)| seq.is_empty())
-                    {
-                        self.escape = None;
-                        return Ok(Event::Key(Key::Escape));
+                    if self.escape.as_ref().is_some_and(|(_, seq)| seq.is_empty()) {
+                        match byte {
+                            // Both encodings of Alt+Backspace delete a word.
+                            8 | 127 => {
+                                self.escape = None;
+                                return Ok(Event::Key(Key::UnknownEscSeq(vec![char::from(byte)])));
+                            }
+                            0x20..=0x7e => {}
+                            // A control key (especially Enter) or a UTF-8
+                            // character cannot continue an escape sequence.
+                            _ => {
+                                self.escape = None;
+                                return Ok(Event::Key(Key::Escape));
+                            }
+                        }
                     }
                     if byte == 27 {
                         self.utf8.clear();
