@@ -214,6 +214,20 @@ mod unix {
                         }
                         return Err(io::ErrorKind::Interrupted.into());
                     }
+                    // Consume the whole character after Escape before
+                    // cancelling. Leaving a continuation byte in the tty
+                    // would corrupt the next prompt's UTF-8 input.
+                    if let Some((end, seq)) = self.escape.as_mut()
+                        && ((!byte.is_ascii() && seq.is_empty()) || !seq.is_ascii())
+                    {
+                        seq.push(byte);
+                        if matches!(std::str::from_utf8(seq), Err(e) if e.error_len().is_none()) {
+                            *end = Instant::now() + Duration::from_millis(250);
+                            continue;
+                        }
+                        self.escape = None;
+                        return Ok(Event::Key(Key::Escape));
+                    }
                     if self.escape.as_ref().is_some_and(|(_, seq)| seq.is_empty()) {
                         match byte {
                             // Both encodings of Alt+Backspace delete a word.
@@ -222,8 +236,7 @@ mod unix {
                                 return Ok(Event::Key(Key::UnknownEscSeq(vec![char::from(byte)])));
                             }
                             0x20..=0x7e => {}
-                            // A control key (especially Enter) or a UTF-8
-                            // character cannot continue an escape sequence.
+                            // Escape followed by Enter still cancels.
                             _ => {
                                 self.escape = None;
                                 return Ok(Event::Key(Key::Escape));
@@ -305,6 +318,7 @@ mod unix {
     fn escape_key(seq: Vec<u8>) -> Key {
         match seq.as_slice() {
             [] => Key::Escape,
+            _ if !seq.is_ascii() => Key::Escape,
             b"[A" | b"OA" => Key::ArrowUp,
             b"[B" | b"OB" => Key::ArrowDown,
             b"[C" | b"OC" => Key::ArrowRight,

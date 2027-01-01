@@ -26,6 +26,9 @@ fn prompt_handle_child_scenario() {
             std::io::ErrorKind::Interrupted
         );
         eprintln!("Cancelled input");
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        assert_eq!(line, "next\n");
         std::process::exit(0);
     }
     if matches!(scenario.as_str(), "plain" | "keys") {
@@ -225,7 +228,10 @@ fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) 
     }
     let drew_update = wait_for(&rx, &mut output, updated);
 
-    if !scenario.starts_with("escape-") {
+    if scenario.starts_with("escape-") {
+        writer.write_all(b"next\n").unwrap();
+        writer.flush().unwrap();
+    } else {
         writer.write_all(b"\r").expect("submit prompt");
         writer.flush().expect("flush input");
     }
