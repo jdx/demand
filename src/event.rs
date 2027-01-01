@@ -232,30 +232,34 @@ mod unix {
     // available for the escape sequences used by these three widgets.
     fn escape_key(fd: RawFd) -> io::Result<Key> {
         let mut seq = Vec::new();
-        while seq.len() < 3 {
-            let mut available: libc::c_int = 0;
-            // SAFETY: FIONREAD stores the pending byte count in an int.
-            if unsafe { libc::ioctl(fd, libc::FIONREAD, &mut available) } < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            if available == 0 {
-                break;
-            }
-            seq.push(read_byte(fd)?);
-            if !matches!(seq.as_slice(), b"[" | [b'[', b'0'..=b'9']) {
-                break;
+        let mut available: libc::c_int = 0;
+        // SAFETY: FIONREAD stores the pending byte count in an int.
+        if unsafe { libc::ioctl(fd, libc::FIONREAD, &mut available) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Bound the loop to this snapshot so more input cannot starve
+        // cancellation. CSI and SS3 end at a final byte, except for the
+        // Linux console's ESC [[ A through ESC [[ E function keys.
+        for _ in 0..available {
+            let byte = read_byte(fd)?;
+            seq.push(byte);
+            match seq.as_slice() {
+                b"[" | b"O" | b"[[" => continue,
+                [_] => break,
+                _ if (0x20..=0x3f).contains(&byte) => continue,
+                _ => break,
             }
         }
         Ok(match seq.as_slice() {
             [] => Key::Escape,
-            b"[A" => Key::ArrowUp,
-            b"[B" => Key::ArrowDown,
-            b"[C" => Key::ArrowRight,
-            b"[D" => Key::ArrowLeft,
-            b"[H" | b"[1~" | b"[7~" => Key::Home,
-            b"[F" | b"[4~" | b"[8~" => Key::End,
+            b"[A" | b"OA" => Key::ArrowUp,
+            b"[B" | b"OB" => Key::ArrowDown,
+            b"[C" | b"OC" => Key::ArrowRight,
+            b"[D" | b"OD" => Key::ArrowLeft,
+            b"[H" | b"OH" | b"[1~" | b"[7~" => Key::Home,
+            b"[F" | b"OF" | b"[4~" | b"[8~" => Key::End,
             b"[3~" => Key::Del,
-            b"[Z" => Key::BackTab,
+            b"[Z" | b"OZ" => Key::BackTab,
             b"[2~" => Key::Insert,
             b"[5~" => Key::PageUp,
             b"[6~" => Key::PageDown,

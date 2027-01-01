@@ -19,6 +19,14 @@ fn prompt_handle_child_scenario() {
 
     use demand::{Confirm, DemandOption, Input, Select};
     let scenario = std::env::var("DEMAND_HANDLE_PTY_SCENARIO").unwrap();
+    if matches!(scenario.as_str(), "plain" | "keys") {
+        let mut input = Input::new("Navigation keys");
+        if scenario == "keys" {
+            let _ = input.handle();
+        }
+        assert_eq!(input.run().unwrap(), "abcd");
+        std::process::exit(0);
+    }
     if scenario == "queued" {
         eprintln!("Send stale answer");
         let mut fd = libc::pollfd {
@@ -118,6 +126,13 @@ fn cancellation_discards_queued_keys() {
     run_scenario("queued", b"Send stale answer", b"New prompt", "No");
 }
 
+#[test]
+fn navigation_and_function_keys_do_not_insert_text() {
+    for scenario in ["plain", "keys"] {
+        run_scenario(scenario, b"Navigation keys", b"abcd", "abcd");
+    }
+}
+
 fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) -> Vec<u8> {
     let pair = native_pty_system()
         .openpty(PtySize {
@@ -157,6 +172,16 @@ fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) 
     }
     if scenario == "queued" {
         writer.write_all(b"y\n").unwrap();
+        writer.flush().unwrap();
+    }
+    if matches!(scenario, "plain" | "keys") {
+        let mut keys = b"\x1b[[A\x1b[[B\x1b[[C\x1b[[D\x1b[[E".to_vec();
+        keys.extend(if scenario == "keys" {
+            b"\x1b[15~\x1b[1;5Cb\x1bOHa\x1bOFd\x1bODc\x1bOC".as_slice()
+        } else {
+            b"abcd"
+        });
+        writer.write_all(&keys).unwrap();
         writer.flush().unwrap();
     }
     let drew_update = wait_for(&rx, &mut output, updated);
