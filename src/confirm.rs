@@ -274,6 +274,9 @@ impl<'a> Confirm<'a> {
     }
 
     fn handle_submit(mut self) -> io::Result<bool> {
+        if let Some(updates) = &self.updates {
+            updates.apply(&mut self.title, &mut self.description);
+        }
         let term = self.term.clone();
         crate::synchronized_output::run(&term, || {
             self.term.clear_to_end_of_screen()?;

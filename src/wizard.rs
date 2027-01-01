@@ -11,7 +11,8 @@ use termcolor::{Buffer, WriteColor};
 pub enum Navigation {
     /// Go to the next section
     Next,
-    /// Go to the previous section
+    /// Go to the previous enabled section. At a nonzero index with no
+    /// enabled predecessor this cancels, as for Escape in a custom widget.
     Back,
     /// Jump to a specific section by index
     Jump(usize),
@@ -141,6 +142,11 @@ impl<'a, S> Wizard<'a, S> {
         (start..self.sections.len()).find(|&i| (self.sections[i].enabled)(state))
     }
 
+    fn stay(&self, state: &S) -> Option<usize> {
+        self.next_from(self.current, state)
+            .or_else(|| self.previous(state))
+    }
+
     fn previous(&self, state: &S) -> Option<usize> {
         (0..self.current)
             .rev()
@@ -167,17 +173,25 @@ impl<'a, S> Wizard<'a, S> {
             self.visited[self.current] = true;
             let step = &self.sections[self.current];
             let next = match (step.run)(state, self.theme) {
-                Ok(Navigation::Next) => self.next_from(self.current + 1, state),
-                Ok(Navigation::Back) => self.previous(state).or(Some(self.current)),
+                Ok(Navigation::Next) => self
+                    .next_from(self.current + 1, state)
+                    .or_else(|| self.stay(state)),
+                Ok(Navigation::Back) => match self.previous(state) {
+                    Some(index) => Some(index),
+                    None if self.current == 0 => self.stay(state),
+                    None => {
+                        break Err(io::Error::new(io::ErrorKind::Interrupted, "user cancelled"));
+                    }
+                },
                 Ok(Navigation::Jump(i)) => {
                     if self.sections.get(i).is_some_and(|s| (s.enabled)(state)) {
                         Some(i)
                     } else {
-                        Some(self.current)
+                        self.stay(state)
                     }
                 }
                 Ok(Navigation::Hub) => self.next_from(0, state),
-                Ok(Navigation::Stay) => Some(self.current),
+                Ok(Navigation::Stay) => self.stay(state),
                 Ok(Navigation::Done) => None,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {
                     let Some(previous) = self.previous(state) else {
@@ -339,6 +353,62 @@ mod tests {
     fn test_section_creation() {
         let section: Section<'_, i32> = Section::new("Test", |_state, _theme| Ok(Navigation::Next));
         assert_eq!(section.label, "Test");
+    }
+
+    #[test]
+    fn disabled_steps_cannot_repeat() {
+        for nav in [
+            Navigation::Stay,
+            Navigation::Jump(9),
+            Navigation::Back,
+            Navigation::Next,
+        ] {
+            let mut active = true;
+            Wizard::new("Test")
+                .section_if(
+                    "Once",
+                    |s| *s,
+                    |s, _| {
+                        assert!(*s);
+                        *s = false;
+                        Ok(nav.clone())
+                    },
+                )
+                .run(&mut active)
+                .unwrap();
+            assert!(!active);
+        }
+    }
+
+    #[test]
+    fn next_on_last_step_waits_for_done() {
+        let mut count = 0;
+        Wizard::new("Test")
+            .section("Final", |count, _| {
+                *count += 1;
+                Ok(if *count == 1 {
+                    Navigation::Next
+                } else {
+                    Navigation::Done
+                })
+            })
+            .run(&mut count)
+            .unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn back_from_first_visible_step_cancels() {
+        let mut visits = 0;
+        let result = Wizard::new("Test")
+            .section_if("Hidden", |_| false, |_, _| unreachable!())
+            .section("First", |visits, _| {
+                *visits += 1;
+                assert_eq!(*visits, 1);
+                Ok(handle_navigation_key(Key::Escape, 1, 2).unwrap())
+            })
+            .run(&mut visits);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
     }
 
     #[test]

@@ -165,7 +165,7 @@ impl<'a, T> Select<'a, T> {
             let pos = filtered
                 .iter()
                 .position(|o| Some(o.id) == current)
-                .or_else(|| filtered.iter().position(|o| o.selected))
+                .or_else(|| filtered.iter().rposition(|o| o.selected))
                 .unwrap_or(0);
             self.pages = filtered.len().div_ceil(self.capacity);
             self.cur_page = pos / self.capacity;
@@ -828,6 +828,17 @@ mod tests {
             patched.screen().cursor_position(),
             full.screen().cursor_position()
         );
+    }
+
+    #[test]
+    fn live_defaults_use_the_last_selected_option() {
+        let mut s = Select::new("pick");
+        s.options_handle().set_options(vec![
+            DemandOption::new("a").selected(true),
+            DemandOption::new("b").selected(true),
+        ]);
+        s.apply_updates();
+        assert_eq!(s.cursor_y, 1);
     }
 
     #[test]

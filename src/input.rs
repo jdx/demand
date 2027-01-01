@@ -800,6 +800,9 @@ impl<'a> Input<'a> {
     }
 
     fn handle_submit(mut self) -> io::Result<String> {
+        if let Some(updates) = &self.updates {
+            updates.apply(&mut self.title, &mut self.description);
+        }
         let term = self.term.clone();
         crate::synchronized_output::run(&term, || {
             self.clear()?;

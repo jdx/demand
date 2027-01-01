@@ -71,6 +71,21 @@ impl EventReader {
     }
 
     pub(crate) fn read(&mut self, term: &Term) -> io::Result<Event> {
+        self.next_event(term).inspect_err(|err| {
+            // Don't leave queued answers for a later prompt or the shell.
+            #[cfg(unix)]
+            if matches!(
+                err.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::ConnectionAborted
+            ) {
+                self.resize.discard_input();
+            }
+            #[cfg(not(unix))]
+            let _ = err;
+        })
+    }
+
+    fn next_event(&mut self, term: &Term) -> io::Result<Event> {
         self.check()?;
         #[cfg(unix)]
         let event = self.resize.read(term, self.deadline)?;
@@ -91,7 +106,7 @@ mod unix {
     use std::os::unix::net::UnixStream;
     use std::time::{Duration, Instant};
 
-    use console::Term;
+    use console::{Key, Term};
     use signal_hook::{SigId, consts::SIGWINCH, low_level};
 
     use super::Event;
@@ -101,6 +116,7 @@ mod unix {
         read: UnixStream,
         updates: Option<UnixStream>,
         signal_id: SigId,
+        utf8: Vec<u8>,
     }
 
     impl ResizeListener {
@@ -118,15 +134,26 @@ mod unix {
                 read,
                 updates,
                 signal_id,
+                utf8: Vec::new(),
             })
         }
 
-        pub(super) fn read(&mut self, term: &Term, deadline: Option<Instant>) -> io::Result<Event> {
-            let input = self
-                .input
+        fn input_fd(&self) -> RawFd {
+            self.input
                 .as_ref()
                 .map(AsRawFd::as_raw_fd)
-                .unwrap_or(libc::STDIN_FILENO);
+                .unwrap_or(libc::STDIN_FILENO)
+        }
+
+        pub(super) fn discard_input(&self) {
+            // SAFETY: the descriptor refers to stdin or our open terminal.
+            unsafe {
+                libc::tcflush(self.input_fd(), libc::TCIFLUSH);
+            }
+        }
+
+        pub(super) fn read(&mut self, term: &Term, deadline: Option<Instant>) -> io::Result<Event> {
+            let input = self.input_fd();
             let resize = self.read.as_raw_fd();
             let updates = self.updates.as_ref().map(AsRawFd::as_raw_fd);
             let _raw_mode = RawMode::new(input)?;
@@ -144,7 +171,42 @@ mod unix {
                 // starve the keyboard. Every frame applies all pending
                 // updates, so an update waiting behind a key isn't lost.
                 if ready[0] {
-                    return term.read_key().map(Event::Key);
+                    if updates.is_none() && deadline.is_none() {
+                        return term.read_key().map(Event::Key);
+                    }
+                    // console::Term may block for the rest of a UTF-8 key.
+                    // Keep partial characters across resize/update events.
+                    let byte = read_byte(input)?;
+                    if byte == 3 {
+                        // Preserve the normal Ctrl+C signal and restore the
+                        // terminal before another handler can terminate us.
+                        drop(_raw_mode);
+                        unsafe {
+                            libc::raise(libc::SIGINT);
+                        }
+                        return Err(io::ErrorKind::Interrupted.into());
+                    }
+                    if byte.is_ascii() {
+                        self.utf8.clear();
+                        let key = match byte {
+                            27 => escape_key(input)?,
+                            b'\n' | b'\r' => Key::Enter,
+                            b'\t' => Key::Tab,
+                            1 => Key::Home,
+                            5 => Key::End,
+                            8 | 127 => Key::Backspace,
+                            _ => Key::Char(char::from(byte)),
+                        };
+                        return Ok(Event::Key(key));
+                    }
+                    self.utf8.push(byte);
+                    let key = match std::str::from_utf8(&self.utf8) {
+                        Ok(s) => Key::Char(s.chars().next().unwrap()),
+                        Err(e) if e.error_len().is_none() => continue,
+                        Err(_) => Key::Unknown,
+                    };
+                    self.utf8.clear();
+                    return Ok(Event::Key(key));
                 }
                 if ready.get(2) == Some(&true) {
                     if let Some(stream) = self.updates.as_mut() {
@@ -154,6 +216,51 @@ mod unix {
                 }
             }
         }
+    }
+
+    fn read_byte(fd: RawFd) -> io::Result<u8> {
+        let mut byte = 0u8;
+        // SAFETY: the input fd is readable and byte holds one writable byte.
+        match unsafe { libc::read(fd, std::ptr::from_mut(&mut byte).cast(), 1) } {
+            1 => Ok(byte),
+            0 => Err(io::ErrorKind::UnexpectedEof.into()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
+    // Escape on its own cancels immediately. Only consume bytes already
+    // available for the escape sequences used by these three widgets.
+    fn escape_key(fd: RawFd) -> io::Result<Key> {
+        let mut seq = Vec::new();
+        while seq.len() < 3 {
+            let mut available: libc::c_int = 0;
+            // SAFETY: FIONREAD stores the pending byte count in an int.
+            if unsafe { libc::ioctl(fd, libc::FIONREAD, &mut available) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if available == 0 {
+                break;
+            }
+            seq.push(read_byte(fd)?);
+            if !matches!(seq.as_slice(), b"[" | [b'[', b'0'..=b'9']) {
+                break;
+            }
+        }
+        Ok(match seq.as_slice() {
+            [] => Key::Escape,
+            b"[A" => Key::ArrowUp,
+            b"[B" => Key::ArrowDown,
+            b"[C" => Key::ArrowRight,
+            b"[D" => Key::ArrowLeft,
+            b"[H" | b"[1~" | b"[7~" => Key::Home,
+            b"[F" | b"[4~" | b"[8~" => Key::End,
+            b"[3~" => Key::Del,
+            b"[Z" => Key::BackTab,
+            b"[2~" => Key::Insert,
+            b"[5~" => Key::PageUp,
+            b"[6~" => Key::PageDown,
+            _ => Key::UnknownEscSeq(seq.into_iter().map(char::from).collect()),
+        })
     }
 
     // Recompute after signals and spurious wakeups. Cap long waits so

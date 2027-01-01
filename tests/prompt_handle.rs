@@ -18,7 +18,27 @@ fn prompt_handle_child_scenario() {
     }
 
     use demand::{Confirm, DemandOption, Input, Select};
-    if std::env::var("DEMAND_HANDLE_PTY_SCENARIO").unwrap() == "control" {
+    let scenario = std::env::var("DEMAND_HANDLE_PTY_SCENARIO").unwrap();
+    if scenario == "queued" {
+        eprintln!("Send stale answer");
+        let mut fd = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Wait until the line is queued, without reading it.
+        assert_eq!(unsafe { libc::poll(&mut fd, 1, 5000) }, 1);
+        let mut first = Input::new("Previous prompt");
+        first.handle().cancel();
+        assert_eq!(
+            first.run().unwrap_err().kind(),
+            std::io::ErrorKind::ConnectionAborted
+        );
+        let value = Confirm::new("New prompt").selected(false).run().unwrap();
+        assert!(!value);
+        std::process::exit(0);
+    }
+    if scenario == "control" {
         let mut input = Input::new("Waiting for input");
         let handle = input.handle();
         thread::spawn(move || {
@@ -35,9 +55,11 @@ fn prompt_handle_child_scenario() {
             .selected(false)
             .deadline(Instant::now() + Duration::from_millis(250));
         let handle = confirm.handle();
-        thread::spawn(move || {
-            for _ in 0..40 {
-                thread::sleep(Duration::from_millis(20));
+        let (stop, stopped) = mpsc::channel::<()>();
+        let status = thread::spawn(move || {
+            while stopped.recv_timeout(Duration::from_millis(20))
+                == Err(mpsc::RecvTimeoutError::Timeout)
+            {
                 handle.set_description("Waiting for approval");
             }
         });
@@ -45,6 +67,8 @@ fn prompt_handle_child_scenario() {
             confirm.run().unwrap_err().kind(),
             std::io::ErrorKind::TimedOut
         );
+        drop(stop);
+        status.join().unwrap();
         let mut select = Select::new("Finding computers");
         let choices = select.options_handle();
         thread::spawn(move || {
@@ -89,6 +113,11 @@ fn cancel_and_expire_without_keys_then_submit_an_updated_list() {
     );
 }
 
+#[test]
+fn cancellation_discards_queued_keys() {
+    run_scenario("queued", b"Send stale answer", b"New prompt", "No");
+}
+
 fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) -> Vec<u8> {
     let pair = native_pty_system()
         .openpty(PtySize {
@@ -120,6 +149,16 @@ fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) 
 
     let mut output = Vec::new();
     let drew_initial = wait_for(&rx, &mut output, initial);
+    if scenario == "control" {
+        // Never finish this multi-byte key. Cancellation must still wake
+        // the reader and leave the terminal ready for the next prompt.
+        writer.write_all(&[0xe2]).unwrap();
+        writer.flush().unwrap();
+    }
+    if scenario == "queued" {
+        writer.write_all(b"y\n").unwrap();
+        writer.flush().unwrap();
+    }
     let drew_update = wait_for(&rx, &mut output, updated);
 
     writer.write_all(b"\r").expect("submit prompt");
