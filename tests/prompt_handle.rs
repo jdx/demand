@@ -175,6 +175,14 @@ fn run_scenario(scenario: &str, initial: &[u8], updated: &[u8], expected: &str) 
         writer.flush().unwrap();
     }
     if matches!(scenario, "plain" | "keys") {
+        if scenario == "keys" {
+            // Split a modified arrow across reads. Neither part should
+            // insert text or swallow the next ordinary character.
+            writer.write_all(b"\x1b[1;").unwrap();
+            writer.flush().unwrap();
+            thread::sleep(Duration::from_millis(30));
+            writer.write_all(b"5A").unwrap();
+        }
         let mut keys = b"\x1b[[A\x1b[[B\x1b[[C\x1b[[D\x1b[[E".to_vec();
         keys.extend(if scenario == "keys" {
             b"\x1b[15~\x1b[1;5Cb\x1bOHa\x1bOFd\x1bODc\x1bOC".as_slice()

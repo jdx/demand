@@ -117,6 +117,7 @@ mod unix {
         updates: Option<UnixStream>,
         signal_id: SigId,
         utf8: Vec<u8>,
+        escape: Option<(Instant, Vec<u8>)>,
     }
 
     impl ResizeListener {
@@ -135,6 +136,7 @@ mod unix {
                 updates,
                 signal_id,
                 utf8: Vec::new(),
+                escape: None,
             })
         }
 
@@ -161,7 +163,21 @@ mod unix {
             let mut fds = vec![input, resize];
             fds.extend(updates);
             loop {
-                let ready = wait_readable(&fds, deadline)?;
+                // Distinguish a lone Escape from a sequence split across
+                // terminal reads. Keep the prefix through update and resize
+                // events, without extending the prompt's own deadline.
+                let until = self
+                    .escape
+                    .as_ref()
+                    .map(|(end, _)| *end)
+                    .filter(|end| deadline.is_none_or(|d| *end < d));
+                let ready = match wait_readable(&fds, until.or(deadline)) {
+                    Err(e) if e.kind() == io::ErrorKind::TimedOut && until.is_some() => {
+                        let (_, seq) = self.escape.take().unwrap();
+                        return Ok(Event::Key(escape_key(seq)));
+                    }
+                    result => result?,
+                };
                 if ready[1] {
                     drain(&mut self.read);
                     return Ok(Event::Resize);
@@ -186,10 +202,47 @@ mod unix {
                         }
                         return Err(io::ErrorKind::Interrupted.into());
                     }
+                    // A control key following Escape must not turn an
+                    // attempted cancellation into a submission.
+                    if byte.is_ascii_control()
+                        && self.escape.as_ref().is_some_and(|(_, seq)| seq.is_empty())
+                    {
+                        self.escape = None;
+                        return Ok(Event::Key(Key::Escape));
+                    }
+                    if byte == 27 {
+                        self.utf8.clear();
+                        self.escape =
+                            Some((Instant::now() + Duration::from_millis(60), Vec::new()));
+                        continue;
+                    }
+                    if let Some((_, mut seq)) = self.escape.take()
+                        && (0x20..=0x7e).contains(&byte)
+                    {
+                        // Retain only enough of a long sequence to classify
+                        // it as unknown. Still consume through its final byte.
+                        if seq.len() < 32 {
+                            seq.push(byte);
+                        }
+                        let more = match seq.as_slice() {
+                            b"[" | b"O" | b"[[" => true,
+                            [_] => false,
+                            _ => byte < 0x40,
+                        };
+                        if more {
+                            self.escape = Some((Instant::now() + Duration::from_millis(250), seq));
+                            if ready.get(2) == Some(&true) {
+                                // Recheck cancellation even if a stream of
+                                // parameter bytes keeps the keyboard ready.
+                                return Ok(Event::Update);
+                            }
+                            continue;
+                        }
+                        return Ok(Event::Key(escape_key(seq)));
+                    }
                     if byte.is_ascii() {
                         self.utf8.clear();
                         let key = match byte {
-                            27 => escape_key(input)?,
                             b'\n' | b'\r' => Key::Enter,
                             b'\t' => Key::Tab,
                             1 => Key::Home,
@@ -228,29 +281,9 @@ mod unix {
         }
     }
 
-    // Escape on its own cancels immediately. Only consume bytes already
-    // available for the escape sequences used by these three widgets.
-    fn escape_key(fd: RawFd) -> io::Result<Key> {
-        let mut seq = Vec::new();
-        let mut available: libc::c_int = 0;
-        // SAFETY: FIONREAD stores the pending byte count in an int.
-        if unsafe { libc::ioctl(fd, libc::FIONREAD, &mut available) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // Bound the loop to this snapshot so more input cannot starve
-        // cancellation. CSI and SS3 end at a final byte, except for the
-        // Linux console's ESC [[ A through ESC [[ E function keys.
-        for _ in 0..available {
-            let byte = read_byte(fd)?;
-            seq.push(byte);
-            match seq.as_slice() {
-                b"[" | b"O" | b"[[" => continue,
-                [_] => break,
-                _ if (0x20..=0x3f).contains(&byte) => continue,
-                _ => break,
-            }
-        }
-        Ok(match seq.as_slice() {
+    // CSI, application mode (SS3) and Linux console function keys.
+    fn escape_key(seq: Vec<u8>) -> Key {
+        match seq.as_slice() {
             [] => Key::Escape,
             b"[A" | b"OA" => Key::ArrowUp,
             b"[B" | b"OB" => Key::ArrowDown,
@@ -264,7 +297,7 @@ mod unix {
             b"[5~" => Key::PageUp,
             b"[6~" => Key::PageDown,
             _ => Key::UnknownEscSeq(seq.into_iter().map(char::from).collect()),
-        })
+        }
     }
 
     // Recompute after signals and spurious wakeups. Cap long waits so
