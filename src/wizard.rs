@@ -11,7 +11,8 @@ use termcolor::{Buffer, WriteColor};
 pub enum Navigation {
     /// Go to the next section
     Next,
-    /// Go to the previous section
+    /// Go to the previous enabled section. At a nonzero index with no
+    /// enabled predecessor this cancels, as for Escape in a custom widget.
     Back,
     /// Jump to a specific section by index
     Jump(usize),
@@ -32,6 +33,7 @@ pub struct Section<'a, S> {
     pub label: String,
     /// The function to run when this section is active
     run: SectionFn<'a, S>,
+    enabled: Box<dyn Fn(&S) -> bool + 'a>,
 }
 
 impl<'a, S> Section<'a, S> {
@@ -44,6 +46,7 @@ impl<'a, S> Section<'a, S> {
         Self {
             label: label.into(),
             run: Box::new(run),
+            enabled: Box::new(|_| true),
         }
     }
 }
@@ -119,6 +122,37 @@ impl<'a, S> Wizard<'a, S> {
         self
     }
 
+    /// Add a step whose availability depends on earlier answers. Check
+    /// the predicate again on every navigation, including Back and Escape.
+    /// Section indices stay fixed even while a step is skipped.
+    pub fn section_if<L, P, F>(mut self, label: L, enabled: P, run: F) -> Self
+    where
+        L: Into<String>,
+        P: Fn(&S) -> bool + 'a,
+        F: Fn(&mut S, &Theme) -> io::Result<Navigation> + 'a,
+    {
+        let mut section = Section::new(label, run);
+        section.enabled = Box::new(enabled);
+        self.sections.push(section);
+        self.visited.push(false);
+        self
+    }
+
+    fn next_from(&self, start: usize, state: &S) -> Option<usize> {
+        (start..self.sections.len()).find(|&i| (self.sections[i].enabled)(state))
+    }
+
+    fn stay(&self, state: &S) -> Option<usize> {
+        self.next_from(self.current, state)
+            .or_else(|| self.previous(state))
+    }
+
+    fn previous(&self, state: &S) -> Option<usize> {
+        (0..self.current)
+            .rev()
+            .find(|&i| (self.sections[i].enabled)(state))
+    }
+
     /// Set the theme for the wizard
     pub fn theme(mut self, theme: &'a Theme) -> Self {
         self.theme = theme;
@@ -130,71 +164,51 @@ impl<'a, S> Wizard<'a, S> {
     /// Returns the final state when Navigation::Done is received.
     /// Returns an error with `io::ErrorKind::Interrupted` if the user cancels.
     pub fn run(mut self, state: &mut S) -> io::Result<()> {
-        if self.sections.is_empty() {
+        let Some(first) = self.next_from(0, state) else {
             return Ok(());
-        }
-
+        };
+        self.current = first;
         let ctrlc_handle = ctrlc::show_cursor_after_ctrlc(&self.term)?;
-
-        // Mark first section as visited
-        self.visited[0] = true;
-
-        loop {
-            // Run the current section
-            let section = &self.sections[self.current];
-            let result = (section.run)(state, self.theme);
-
-            match result {
-                Ok(Navigation::Next) => {
-                    if self.current + 1 < self.sections.len() {
-                        self.current += 1;
-                        self.visited[self.current] = true;
+        let result = loop {
+            self.visited[self.current] = true;
+            let step = &self.sections[self.current];
+            let next = match (step.run)(state, self.theme) {
+                Ok(Navigation::Next) => self
+                    .next_from(self.current + 1, state)
+                    .or_else(|| self.stay(state)),
+                Ok(Navigation::Back) => match self.previous(state) {
+                    Some(index) => Some(index),
+                    None if self.current == 0 => self.stay(state),
+                    None => {
+                        break Err(io::Error::new(io::ErrorKind::Interrupted, "user cancelled"));
                     }
-                }
-                Ok(Navigation::Back) => {
-                    if self.current > 0 {
-                        self.current -= 1;
-                        // Mark as visited in case we jumped over this section
-                        self.visited[self.current] = true;
-                    }
-                }
-                Ok(Navigation::Jump(idx)) => {
-                    if idx < self.sections.len() {
-                        self.current = idx;
-                        self.visited[self.current] = true;
-                    }
-                }
-                Ok(Navigation::Hub) => {
-                    // Return to section 0 (the hub)
-                    self.current = 0;
-                }
-                Ok(Navigation::Stay) => {
-                    // Stay on current section, just re-render
-                }
-                Ok(Navigation::Done) => {
-                    self.term.show_cursor()?;
-                    ctrlc_handle.close();
-                    return Ok(());
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    // Escape pressed - go back if possible, otherwise cancel
-                    if self.current > 0 {
-                        self.current -= 1;
-                        // Mark as visited in case we jumped over this section
-                        self.visited[self.current] = true;
+                },
+                Ok(Navigation::Jump(i)) => {
+                    if self.sections.get(i).is_some_and(|s| (s.enabled)(state)) {
+                        Some(i)
                     } else {
-                        self.term.show_cursor()?;
-                        ctrlc_handle.close();
-                        return Err(e);
+                        self.stay(state)
                     }
                 }
-                Err(e) => {
-                    self.term.show_cursor()?;
-                    ctrlc_handle.close();
-                    return Err(e);
+                Ok(Navigation::Hub) => self.next_from(0, state),
+                Ok(Navigation::Stay) => self.stay(state),
+                Ok(Navigation::Done) => None,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    let Some(previous) = self.previous(state) else {
+                        break Err(e);
+                    };
+                    Some(previous)
                 }
-            }
-        }
+                Err(e) => break Err(e),
+            };
+            let Some(next) = next else {
+                break Ok(());
+            };
+            self.current = next;
+        };
+        ctrlc_handle.close();
+        self.term.show_cursor()?;
+        result
     }
 
     /// Render the breadcrumb navigation bar as a string.
@@ -339,6 +353,92 @@ mod tests {
     fn test_section_creation() {
         let section: Section<'_, i32> = Section::new("Test", |_state, _theme| Ok(Navigation::Next));
         assert_eq!(section.label, "Test");
+    }
+
+    #[test]
+    fn disabled_steps_cannot_repeat() {
+        for nav in [
+            Navigation::Stay,
+            Navigation::Jump(9),
+            Navigation::Back,
+            Navigation::Next,
+        ] {
+            let mut active = true;
+            Wizard::new("Test")
+                .section_if(
+                    "Once",
+                    |s| *s,
+                    |s, _| {
+                        assert!(*s);
+                        *s = false;
+                        Ok(nav.clone())
+                    },
+                )
+                .run(&mut active)
+                .unwrap();
+            assert!(!active);
+        }
+    }
+
+    #[test]
+    fn next_on_last_step_waits_for_done() {
+        let mut count = 0;
+        Wizard::new("Test")
+            .section("Final", |count, _| {
+                *count += 1;
+                Ok(if *count == 1 {
+                    Navigation::Next
+                } else {
+                    Navigation::Done
+                })
+            })
+            .run(&mut count)
+            .unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn back_from_first_visible_step_cancels() {
+        let mut visits = 0;
+        let result = Wizard::new("Test")
+            .section_if("Hidden", |_| false, |_, _| unreachable!())
+            .section("First", |visits, _| {
+                *visits += 1;
+                assert_eq!(*visits, 1);
+                Ok(handle_navigation_key(Key::Escape, 1, 2).unwrap())
+            })
+            .run(&mut visits);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn back_and_escape_skip_inactive_steps() {
+        let mut visits = vec![];
+        Wizard::new("Test")
+            .section_if("Inactive", |_| false, |_, _| unreachable!())
+            .section("Source", |visits: &mut Vec<u8>, _| {
+                visits.push(1);
+                Ok(Navigation::Next)
+            })
+            .section_if(
+                "Extra",
+                |visits| visits.len() > 4,
+                |visits, _| {
+                    visits.push(2);
+                    Ok(Navigation::Next)
+                },
+            )
+            .section("Finish", |visits, _| {
+                visits.push(3);
+                match visits.len() {
+                    2 => Ok(Navigation::Back),
+                    4 => Err(io::ErrorKind::Interrupted.into()),
+                    _ => Ok(Navigation::Done),
+                }
+            })
+            .run(&mut visits)
+            .unwrap();
+        assert_eq!(visits, [1, 3, 1, 3, 1, 2, 3]);
     }
 
     #[test]

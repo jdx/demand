@@ -189,6 +189,8 @@ pub struct Input<'a> {
     cursor: usize,
     frame: crate::frame::Frame,
     term: Term,
+    deadline: Option<std::time::Instant>,
+    updates: Option<crate::handle::Updates>,
     err: Option<String>,
     suggestion: Option<String>,
     autocompleter: Box<dyn Autocomplete>,
@@ -243,6 +245,8 @@ impl<'a> Input<'a> {
             cursor: 0,
             frame: Default::default(),
             term: Term::stderr(),
+            deadline: None,
+            updates: None,
             err: None,
             suggestion: None,
             autocompleter: Box::new(NoAutocompletion),
@@ -257,6 +261,22 @@ impl<'a> Input<'a> {
             suggestions_scroll_offset: 0,
             kill_buffer: String::new(),
         }
+    }
+
+    /// Update this prompt or cancel it from another thread. Requires an
+    /// interactive terminal. Obtain the handle before calling `run`.
+    pub fn handle(&mut self) -> crate::PromptHandle {
+        self.updates
+            .get_or_insert_with(crate::handle::Updates::new)
+            .handle()
+    }
+
+    /// Stop waiting for input at this monotonic deadline with `TimedOut`.
+    /// This bounds terminal waits, not user-provided validation callbacks.
+    #[cfg(unix)]
+    pub fn deadline(mut self, end: std::time::Instant) -> Self {
+        self.deadline = Some(end);
+        self
     }
 
     /// Sets the description of the input.
@@ -399,6 +419,12 @@ impl<'a> Input<'a> {
         // If not a TTY (e.g., piped input or non-interactive environment),
         // write a simple prompt and read from stdin
         if !crate::tty::is_tty() {
+            if self.deadline.is_some() || self.updates.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "controlled prompts require a terminal",
+                ));
+            }
             let prompt = if !self.prompt.is_empty() {
                 &self.prompt
             } else {
@@ -417,16 +443,36 @@ impl<'a> Input<'a> {
                 .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err));
         }
 
+        let mut events =
+            crate::event::EventReader::with_updates(self.updates.as_ref(), self.deadline)?;
         let ctrlc_handle = ctrlc::show_cursor_after_ctrlc(&self.term)?;
 
         self.term.hide_cursor()?;
         self.update_suggestions()?;
 
         loop {
+            if let Some(updates) = &self.updates {
+                updates.apply(&mut self.title, &mut self.description);
+            }
             let term = self.term.clone();
             crate::synchronized_output::run(&term, || self.draw())?;
 
-            let key = self.term.read_key()?;
+            let key = match events.read(&self.term) {
+                Ok(crate::event::Event::Key(key)) => key,
+                Ok(crate::event::Event::Update) => continue,
+                Ok(crate::event::Event::Resize) => {
+                    self.frame
+                        .reset_after_resize(&self.term, self.rows_below_caret)?;
+                    self.rows_below_caret = 0;
+                    continue;
+                }
+                Err(err) => {
+                    let _ = self.clear();
+                    let _ = self.term.show_cursor();
+                    ctrlc_handle.close();
+                    return Err(err);
+                }
+            };
             match key {
                 Key::Char(CTRL_U) => self.handle_ctrl_u()?,
                 Key::Char(CTRL_W) => self.handle_ctrl_w()?,
@@ -754,6 +800,9 @@ impl<'a> Input<'a> {
     }
 
     fn handle_submit(mut self) -> io::Result<String> {
+        if let Some(updates) = &self.updates {
+            updates.apply(&mut self.title, &mut self.description);
+        }
         let term = self.term.clone();
         crate::synchronized_output::run(&term, || {
             self.clear()?;

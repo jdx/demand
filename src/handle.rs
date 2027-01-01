@@ -1,8 +1,9 @@
 use std::sync::{Arc, Mutex};
 
-/// Changes a running prompt's title or description from another thread.
+/// Control a running prompt from another thread.
 ///
-/// Get one from [`Select::handle`](crate::Select::handle) before calling
+/// Get one from [`Select::handle`](crate::Select::handle), [`Input::handle`](crate::Input::handle)
+/// or [`Confirm::handle`](crate::Confirm::handle) before calling
 /// `run`, and move a clone to whichever thread produces the updates. The
 /// prompt redraws as soon as an update arrives. On Windows, updates are
 /// shown on the next keypress instead.
@@ -32,6 +33,29 @@ pub struct PromptHandle {
 }
 
 impl PromptHandle {
+    /// Stop this prompt with `ConnectionAborted`. Unlike Escape this also
+    /// stops a wizard. On Windows this takes effect on the next key.
+    pub fn cancel(&self) {
+        self.shared
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.shared.wake();
+    }
+
+    pub(crate) fn check(&self) -> std::io::Result<()> {
+        if self
+            .shared
+            .cancelled
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "prompt cancelled",
+            ));
+        }
+        Ok(())
+    }
+
     /// Replace the prompt's title.
     pub fn set_title(&self, title: impl Into<String>) {
         self.shared.pending.lock().unwrap().title = Some(title.into());
@@ -63,6 +87,16 @@ impl Updates {
         }
     }
 
+    pub(crate) fn apply(&self, title: &mut String, description: &mut String) {
+        let pending = self.take();
+        if let Some(value) = pending.title {
+            *title = value;
+        }
+        if let Some(value) = pending.description {
+            *description = value;
+        }
+    }
+
     /// Take the updates made since the last call.
     pub(crate) fn take(&self) -> Pending {
         std::mem::take(&mut *self.shared.pending.lock().unwrap())
@@ -82,6 +116,7 @@ pub(crate) struct Pending {
 }
 
 struct Shared {
+    cancelled: std::sync::atomic::AtomicBool,
     pending: Mutex<Pending>,
     /// The (read, write) ends of the wake-up socket. Both live here, so a
     /// handle outliving the prompt never writes to a closed socket. `None`
@@ -97,6 +132,7 @@ impl Shared {
     fn new() -> Self {
         Self {
             pending: Mutex::default(),
+            cancelled: Default::default(),
             #[cfg(unix)]
             socket: Self::socket().ok(),
         }
@@ -121,5 +157,30 @@ impl Shared {
             use std::io::Write;
             let _ = (&*write).write(&[0]);
         }
+    }
+}
+
+/// Replace the choices of a running [`Select`](crate::Select). Cloning an
+/// existing [`DemandOption`](crate::DemandOption) preserves its identity.
+pub struct OptionsHandle<T> {
+    pub(crate) prompt: PromptHandle,
+    pub(crate) pending: Arc<Mutex<Option<Vec<crate::DemandOption<T>>>>>,
+}
+
+impl<T> Clone for OptionsHandle<T> {
+    fn clone(&self) -> Self {
+        Self {
+            prompt: self.prompt.clone(),
+            pending: self.pending.clone(),
+        }
+    }
+}
+
+impl<T> OptionsHandle<T> {
+    /// Publish a new list. Only the latest pending list is kept.
+    pub fn set_options(&self, options: Vec<crate::DemandOption<T>>) {
+        let old = self.pending.lock().unwrap().replace(options);
+        drop(old);
+        self.prompt.shared.wake();
     }
 }

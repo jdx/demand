@@ -57,6 +57,8 @@ pub struct Select<'a, T> {
     cursor_y: usize,
     frame: crate::frame::Frame,
     term: Term,
+    deadline: Option<std::time::Instant>,
+    replacements: Option<crate::OptionsHandle<T>>,
     filter: String,
     filtering: bool,
     pages: usize,
@@ -80,6 +82,8 @@ impl<'a, T> Select<'a, T> {
             cursor_y: 0,
             frame: Default::default(),
             term: Term::stderr(),
+            deadline: None,
+            replacements: None,
             filter: String::new(),
             filtering: false,
             pages: 0,
@@ -118,24 +122,54 @@ impl<'a, T> Select<'a, T> {
         self
     }
 
-    /// A handle for changing the title or description from another thread
-    /// while the selector runs. See [`PromptHandle`](crate::PromptHandle).
+    /// Update this prompt or cancel it from another thread. Requires an
+    /// interactive terminal. Obtain the handle before calling `run`.
     pub fn handle(&mut self) -> crate::PromptHandle {
         self.updates
             .get_or_insert_with(crate::handle::Updates::new)
             .handle()
     }
 
-    /// Apply whatever the handle changed since the last frame.
+    /// Stop waiting for input at this monotonic deadline with `TimedOut`.
+    /// This bounds terminal waits, not user-provided validation callbacks.
+    #[cfg(unix)]
+    pub fn deadline(mut self, end: std::time::Instant) -> Self {
+        self.deadline = Some(end);
+        self
+    }
+
+    /// Change choices while the selector is running. Keep clones of
+    /// unchanged options to preserve the highlighted item across reorders.
+    pub fn options_handle(&mut self) -> crate::OptionsHandle<T> {
+        let prompt = self.handle();
+        self.replacements
+            .get_or_insert_with(|| crate::OptionsHandle {
+                prompt,
+                pending: Default::default(),
+            })
+            .clone()
+    }
+
     fn apply_updates(&mut self) {
         if let Some(updates) = &self.updates {
-            let pending = updates.take();
-            if let Some(title) = pending.title {
-                self.title = title;
-            }
-            if let Some(description) = pending.description {
-                self.description = description;
-            }
+            updates.apply(&mut self.title, &mut self.description);
+        }
+        if let Some(options) = self
+            .replacements
+            .as_ref()
+            .and_then(|h| h.pending.lock().unwrap().take())
+        {
+            let current = self.visible_options().get(self.cursor_y).map(|o| o.id);
+            self.options = options;
+            let filtered = self.filtered_options();
+            let pos = filtered
+                .iter()
+                .position(|o| Some(o.id) == current)
+                .or_else(|| filtered.iter().rposition(|o| o.selected))
+                .unwrap_or(0);
+            self.pages = filtered.len().div_ceil(self.capacity);
+            self.cur_page = pos / self.capacity;
+            self.cursor_y = pos % self.capacity;
         }
     }
 
@@ -163,7 +197,8 @@ impl<'a, T> Select<'a, T> {
     /// an error of type `io::ErrorKind::Interrupted` is returned.
     pub fn run(mut self) -> io::Result<T> {
         let ctrlc_handle = ctrlc::show_cursor_after_ctrlc(&self.term)?;
-        let mut events = crate::event::EventReader::with_updates(self.updates.as_ref())?;
+        let mut events =
+            crate::event::EventReader::with_updates(self.updates.as_ref(), self.deadline)?;
         let mut reset_viewport = false;
 
         loop {
@@ -179,9 +214,11 @@ impl<'a, T> Select<'a, T> {
                 self.term.hide_cursor()
             })?;
             let enter = |mut select: Select<T>| {
-                // An update may have arrived since the last frame: the final
-                // line should show the latest title, not the one drawn last.
-                select.apply_updates();
+                // Submit exactly the option drawn. A pending list must never
+                // silently change what Enter means.
+                if let Some(updates) = &select.updates {
+                    updates.apply(&mut select.title, &mut select.description);
+                }
                 let id = select.visible_options().get(select.cursor_y).unwrap().id;
                 let selected = select.options.iter().find(|o| o.id == id).unwrap();
                 let output = select.render_success(&selected.label)?;
@@ -196,13 +233,19 @@ impl<'a, T> Select<'a, T> {
                 Ok::<T, io::Error>(selected.item)
             };
 
-            let key = match events.read(&self.term)? {
-                crate::event::Event::Key(key) => key,
-                crate::event::Event::Resize => {
+            let key = match events.read(&self.term) {
+                Ok(crate::event::Event::Key(key)) => key,
+                Ok(crate::event::Event::Update) => continue,
+                Ok(crate::event::Event::Resize) => {
                     reset_viewport = true;
                     continue;
                 }
-                crate::event::Event::Update => continue,
+                Err(err) => {
+                    let _ = self.clear();
+                    let _ = self.term.show_cursor();
+                    ctrlc_handle.close();
+                    return Err(err);
+                }
             };
             if self.filtering {
                 match key {
@@ -785,6 +828,37 @@ mod tests {
             patched.screen().cursor_position(),
             full.screen().cursor_position()
         );
+    }
+
+    #[test]
+    fn live_defaults_use_the_last_selected_option() {
+        let mut s = Select::new("pick");
+        s.options_handle().set_options(vec![
+            DemandOption::new("a").selected(true),
+            DemandOption::new("b").selected(true),
+        ]);
+        s.apply_updates();
+        assert_eq!(s.cursor_y, 1);
+    }
+
+    #[test]
+    fn replacing_options_preserves_identity_and_filter() {
+        let a = DemandOption::new("alpha");
+        let b = DemandOption::with_label("beta", "beta");
+        let mut s = Select::new("pick").options(vec![a.clone(), b.clone()]);
+        let h = s.options_handle();
+        s.cursor_y = 1;
+        h.set_options(vec![b.clone(), a.clone()]);
+        s.apply_updates();
+        assert_eq!(s.visible_options()[s.cursor_y].item, "beta");
+        s.filter = "alp".into();
+        h.set_options(vec![b.clone()]);
+        s.apply_updates();
+        assert!(s.visible_options().is_empty());
+        h.set_options(vec![]);
+        h.set_options(vec![b, a]);
+        s.apply_updates();
+        assert_eq!(s.visible_options()[s.cursor_y].item, "alpha");
     }
 
     #[test]

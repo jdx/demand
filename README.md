@@ -187,10 +187,18 @@ fn main() {
 }
 ```
 
-### Updating a running select
+### Updating and stopping a running prompt
 
-`Select::handle` returns a `PromptHandle` that another thread can use to change the title or description while the select is waiting for input.
-On Windows, a change is shown at the next keypress rather than right away.
+Call `handle()` on `Input`, `Confirm` or `Select` before `run()`. The handle lets another
+thread update the title or description, or call `cancel()` to return
+`io::ErrorKind::ConnectionAborted`. Escape still goes back in a wizard.
+On Unix a handle wakes the waiting prompt. On Windows the next keypress
+delivers the update or cancellation. Controlled prompts require a terminal.
+
+On Unix, `.deadline(std::time::Instant)` limits the wait for input. It returns
+`io::ErrorKind::TimedOut` even when a status update keeps arriving. For async
+callers, run the prompt on a blocking worker and cancel it through its handle
+before waiting for that worker to finish.
 Run example with [`cargo run --example select_dynamic`](./examples/select_dynamic.rs).
 
 ```rust
@@ -201,6 +209,21 @@ let handle = select.handle();
 std::thread::spawn(move || handle.set_title("Coins inserted: 50"));
 let choice = select.run()?;
 ```
+
+Use `Select::options_handle()` for live choices. Reuse clones of unchanged
+options to keep the highlight on the same item. Enter submits the item shown
+on screen. Check it against the current source if it can go away.
+
+```rust
+let mut select = Select::new("Choose a device");
+let devices = select.options_handle();
+std::thread::spawn(move || devices.set_options(vec![DemandOption::new("cedar")]));
+let device = select.run()?;
+```
+
+`Wizard::section_if(label, predicate, run)` skips a section when the
+predicate is false. Both forward and backward navigation check the current
+answers, so going back and changing an answer can change the next step.
 
 ## Multiselect
 
