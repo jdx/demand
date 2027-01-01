@@ -3,6 +3,8 @@ use std::io;
 use console::{Key, Term};
 
 pub(crate) struct EventReader {
+    handle: Option<crate::PromptHandle>,
+    deadline: Option<std::time::Instant>,
     #[cfg(unix)]
     resize: unix::ResizeListener,
 }
@@ -19,20 +21,26 @@ pub(crate) enum Event {
 
 impl EventReader {
     pub(crate) fn new() -> io::Result<Self> {
-        Self::with_updates(None)
+        Self::with_updates(None, None)
     }
 
     /// Also wake up when `updates` receives one, so it can be drawn
     /// without waiting for a key.
-    pub(crate) fn with_updates(updates: Option<&crate::handle::Updates>) -> io::Result<Self> {
-        #[cfg(not(unix))]
-        let _ = updates;
+    pub(crate) fn with_updates(
+        updates: Option<&crate::handle::Updates>,
+        deadline: Option<std::time::Instant>,
+    ) -> io::Result<Self> {
         Ok(Self {
+            handle: updates.map(crate::handle::Updates::handle),
+            deadline,
             #[cfg(unix)]
             resize: unix::ResizeListener::new(
                 updates
-                    .and_then(|u| u.waker())
-                    .map(|w| w.try_clone())
+                    .map(|u| {
+                        u.waker()
+                            .ok_or_else(|| io::Error::other("prompt wake socket unavailable"))?
+                            .try_clone()
+                    })
                     .transpose()?,
             )?,
         })
@@ -49,14 +57,28 @@ impl EventReader {
         }
     }
 
-    #[cfg(unix)]
-    pub(crate) fn read(&mut self, term: &Term) -> io::Result<Event> {
-        self.resize.read(term)
+    fn check(&self) -> io::Result<()> {
+        if let Some(handle) = &self.handle {
+            handle.check()?;
+        }
+        if self
+            .deadline
+            .is_some_and(|d| d <= std::time::Instant::now())
+        {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "prompt expired"));
+        }
+        Ok(())
     }
 
-    #[cfg(not(unix))]
     pub(crate) fn read(&mut self, term: &Term) -> io::Result<Event> {
-        term.read_key().map(Event::Key)
+        self.check()?;
+        #[cfg(unix)]
+        let event = self.resize.read(term, self.deadline)?;
+        #[cfg(not(unix))]
+        let event = Event::Key(term.read_key()?);
+        // Cancellation takes priority over a simultaneously submitted key.
+        self.check()?;
+        Ok(event)
     }
 }
 
@@ -67,6 +89,7 @@ mod unix {
     use std::mem;
     use std::os::fd::{AsRawFd, RawFd};
     use std::os::unix::net::UnixStream;
+    use std::time::{Duration, Instant};
 
     use console::Term;
     use signal_hook::{SigId, consts::SIGWINCH, low_level};
@@ -98,7 +121,7 @@ mod unix {
             })
         }
 
-        pub(super) fn read(&mut self, term: &Term) -> io::Result<Event> {
+        pub(super) fn read(&mut self, term: &Term, deadline: Option<Instant>) -> io::Result<Event> {
             let input = self
                 .input
                 .as_ref()
@@ -111,7 +134,7 @@ mod unix {
             let mut fds = vec![input, resize];
             fds.extend(updates);
             loop {
-                let ready = wait_readable(&fds)?;
+                let ready = wait_readable(&fds, deadline)?;
                 if ready[1] {
                     drain(&mut self.read);
                     return Ok(Event::Resize);
@@ -133,6 +156,18 @@ mod unix {
         }
     }
 
+    // Recompute after signals and spurious wakeups. Cap long waits so
+    // conversion to poll's signed millisecond count cannot overflow.
+    fn remaining(deadline: Option<Instant>) -> io::Result<Option<Duration>> {
+        deadline
+            .map(|end| {
+                end.checked_duration_since(Instant::now())
+                    .map(|d| d.min(Duration::from_secs(86400)))
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "prompt expired"))
+            })
+            .transpose()
+    }
+
     /// Block until at least one of `fds` is readable, and say which are.
     /// Retries when interrupted by a signal.
     ///
@@ -141,7 +176,7 @@ mod unix {
     /// devices, though, so there it's `select` with every descriptor
     /// checked against `FD_SETSIZE` first.
     #[cfg(not(target_os = "macos"))]
-    fn wait_readable(fds: &[RawFd]) -> io::Result<Vec<bool>> {
+    fn wait_readable(fds: &[RawFd], deadline: Option<Instant>) -> io::Result<Vec<bool>> {
         let mut pollfds: Vec<libc::pollfd> = fds
             .iter()
             .map(|&fd| libc::pollfd {
@@ -151,8 +186,12 @@ mod unix {
             })
             .collect();
         loop {
+            let ms = remaining(deadline)?.map_or(-1, |d| d.as_nanos().div_ceil(1_000_000) as i32);
             let result =
-                unsafe { libc::poll(pollfds.as_mut_ptr(), pollfds.len() as libc::nfds_t, -1) };
+                unsafe { libc::poll(pollfds.as_mut_ptr(), pollfds.len() as libc::nfds_t, ms) };
+            if result == 0 {
+                continue;
+            }
             if result < 0 {
                 let err = io::Error::last_os_error();
                 if err.kind() == io::ErrorKind::Interrupted {
@@ -170,7 +209,7 @@ mod unix {
     }
 
     #[cfg(target_os = "macos")]
-    fn wait_readable(fds: &[RawFd]) -> io::Result<Vec<bool>> {
+    fn wait_readable(fds: &[RawFd], deadline: Option<Instant>) -> io::Result<Vec<bool>> {
         if let Some(&fd) = fds
             .iter()
             .find(|&&fd| fd < 0 || fd as usize >= libc::FD_SETSIZE)
@@ -188,15 +227,24 @@ mod unix {
                 }
             }
             let nfds = fds.iter().copied().max().unwrap_or(0) + 1;
+            let mut timeout = remaining(deadline)?.map(|d| libc::timeval {
+                tv_sec: d.as_secs() as _,
+                tv_usec: d.subsec_micros() as _,
+            });
             let result = unsafe {
                 libc::select(
                     nfds,
                     &mut read_fds,
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
-                    std::ptr::null_mut(),
+                    timeout
+                        .as_mut()
+                        .map_or(std::ptr::null_mut(), std::ptr::from_mut),
                 )
             };
+            if result == 0 {
+                continue;
+            }
             if result < 0 {
                 let err = io::Error::last_os_error();
                 if err.kind() == io::ErrorKind::Interrupted {

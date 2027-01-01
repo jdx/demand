@@ -4,6 +4,8 @@ use std::fmt::Display;
 use crate::height::rendered_rows;
 use std::sync::atomic::AtomicUsize;
 
+static ID: AtomicUsize = AtomicUsize::new(0);
+
 /// An individual option in a select or multi-select.
 #[derive(Debug, Clone)]
 pub struct DemandOption<T> {
@@ -22,7 +24,6 @@ pub struct DemandOption<T> {
 impl<T: ToString> DemandOption<T> {
     /// Create a new option with the item as the label
     pub fn new(item: T) -> Self {
-        static ID: AtomicUsize = AtomicUsize::new(0);
         Self {
             id: ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             label: item.to_string(),
@@ -36,7 +37,6 @@ impl<T: ToString> DemandOption<T> {
 impl<T> DemandOption<T> {
     /// Create a new option with a label and item
     pub fn with_label<S: Into<String>>(label: S, item: T) -> Self {
-        static ID: AtomicUsize = AtomicUsize::new(0);
         Self {
             id: ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             label: label.into(),

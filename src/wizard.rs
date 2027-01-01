@@ -32,6 +32,7 @@ pub struct Section<'a, S> {
     pub label: String,
     /// The function to run when this section is active
     run: SectionFn<'a, S>,
+    enabled: Box<dyn Fn(&S) -> bool + 'a>,
 }
 
 impl<'a, S> Section<'a, S> {
@@ -44,6 +45,7 @@ impl<'a, S> Section<'a, S> {
         Self {
             label: label.into(),
             run: Box::new(run),
+            enabled: Box::new(|_| true),
         }
     }
 }
@@ -119,6 +121,32 @@ impl<'a, S> Wizard<'a, S> {
         self
     }
 
+    /// Add a step whose availability depends on earlier answers. Check
+    /// the predicate again on every navigation, including Back and Escape.
+    /// Section indices stay fixed even while a step is skipped.
+    pub fn section_if<L, P, F>(mut self, label: L, enabled: P, run: F) -> Self
+    where
+        L: Into<String>,
+        P: Fn(&S) -> bool + 'a,
+        F: Fn(&mut S, &Theme) -> io::Result<Navigation> + 'a,
+    {
+        let mut section = Section::new(label, run);
+        section.enabled = Box::new(enabled);
+        self.sections.push(section);
+        self.visited.push(false);
+        self
+    }
+
+    fn next_from(&self, start: usize, state: &S) -> Option<usize> {
+        (start..self.sections.len()).find(|&i| (self.sections[i].enabled)(state))
+    }
+
+    fn previous(&self, state: &S) -> Option<usize> {
+        (0..self.current)
+            .rev()
+            .find(|&i| (self.sections[i].enabled)(state))
+    }
+
     /// Set the theme for the wizard
     pub fn theme(mut self, theme: &'a Theme) -> Self {
         self.theme = theme;
@@ -130,71 +158,43 @@ impl<'a, S> Wizard<'a, S> {
     /// Returns the final state when Navigation::Done is received.
     /// Returns an error with `io::ErrorKind::Interrupted` if the user cancels.
     pub fn run(mut self, state: &mut S) -> io::Result<()> {
-        if self.sections.is_empty() {
+        let Some(first) = self.next_from(0, state) else {
             return Ok(());
-        }
-
+        };
+        self.current = first;
         let ctrlc_handle = ctrlc::show_cursor_after_ctrlc(&self.term)?;
-
-        // Mark first section as visited
-        self.visited[0] = true;
-
-        loop {
-            // Run the current section
-            let section = &self.sections[self.current];
-            let result = (section.run)(state, self.theme);
-
-            match result {
-                Ok(Navigation::Next) => {
-                    if self.current + 1 < self.sections.len() {
-                        self.current += 1;
-                        self.visited[self.current] = true;
-                    }
-                }
-                Ok(Navigation::Back) => {
-                    if self.current > 0 {
-                        self.current -= 1;
-                        // Mark as visited in case we jumped over this section
-                        self.visited[self.current] = true;
-                    }
-                }
-                Ok(Navigation::Jump(idx)) => {
-                    if idx < self.sections.len() {
-                        self.current = idx;
-                        self.visited[self.current] = true;
-                    }
-                }
-                Ok(Navigation::Hub) => {
-                    // Return to section 0 (the hub)
-                    self.current = 0;
-                }
-                Ok(Navigation::Stay) => {
-                    // Stay on current section, just re-render
-                }
-                Ok(Navigation::Done) => {
-                    self.term.show_cursor()?;
-                    ctrlc_handle.close();
-                    return Ok(());
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                    // Escape pressed - go back if possible, otherwise cancel
-                    if self.current > 0 {
-                        self.current -= 1;
-                        // Mark as visited in case we jumped over this section
-                        self.visited[self.current] = true;
+        let result = loop {
+            self.visited[self.current] = true;
+            let step = &self.sections[self.current];
+            let next = match (step.run)(state, self.theme) {
+                Ok(Navigation::Next) => self.next_from(self.current + 1, state),
+                Ok(Navigation::Back) => self.previous(state).or(Some(self.current)),
+                Ok(Navigation::Jump(i)) => {
+                    if self.sections.get(i).is_some_and(|s| (s.enabled)(state)) {
+                        Some(i)
                     } else {
-                        self.term.show_cursor()?;
-                        ctrlc_handle.close();
-                        return Err(e);
+                        Some(self.current)
                     }
                 }
-                Err(e) => {
-                    self.term.show_cursor()?;
-                    ctrlc_handle.close();
-                    return Err(e);
+                Ok(Navigation::Hub) => self.next_from(0, state),
+                Ok(Navigation::Stay) => Some(self.current),
+                Ok(Navigation::Done) => None,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    let Some(previous) = self.previous(state) else {
+                        break Err(e);
+                    };
+                    Some(previous)
                 }
-            }
-        }
+                Err(e) => break Err(e),
+            };
+            let Some(next) = next else {
+                break Ok(());
+            };
+            self.current = next;
+        };
+        ctrlc_handle.close();
+        self.term.show_cursor()?;
+        result
     }
 
     /// Render the breadcrumb navigation bar as a string.
@@ -339,6 +339,36 @@ mod tests {
     fn test_section_creation() {
         let section: Section<'_, i32> = Section::new("Test", |_state, _theme| Ok(Navigation::Next));
         assert_eq!(section.label, "Test");
+    }
+
+    #[test]
+    fn back_and_escape_skip_inactive_steps() {
+        let mut visits = vec![];
+        Wizard::new("Test")
+            .section_if("Inactive", |_| false, |_, _| unreachable!())
+            .section("Source", |visits: &mut Vec<u8>, _| {
+                visits.push(1);
+                Ok(Navigation::Next)
+            })
+            .section_if(
+                "Extra",
+                |visits| visits.len() > 4,
+                |visits, _| {
+                    visits.push(2);
+                    Ok(Navigation::Next)
+                },
+            )
+            .section("Finish", |visits, _| {
+                visits.push(3);
+                match visits.len() {
+                    2 => Ok(Navigation::Back),
+                    4 => Err(io::ErrorKind::Interrupted.into()),
+                    _ => Ok(Navigation::Done),
+                }
+            })
+            .run(&mut visits)
+            .unwrap();
+        assert_eq!(visits, [1, 3, 1, 3, 1, 2, 3]);
     }
 
     #[test]

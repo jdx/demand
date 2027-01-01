@@ -5,7 +5,7 @@ pub use dialog::Dialog;
 pub use dialog::DialogButton;
 pub use editor::Editor;
 pub use grid_select::{GridRow, GridSelect};
-pub use handle::PromptHandle;
+pub use handle::{OptionsHandle, PromptHandle};
 pub use input::{
     Autocomplete, AutocompleteClone, FnAutocomplete, Input, InputParser, InputValidator,
     NoAutocompletion,
