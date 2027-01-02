@@ -43,7 +43,7 @@ jobs:
       commit: ${{ steps.release.outputs.commit }}
       publish: ${{ steps.release.outputs.publish }}
     steps:
-      - uses: jdx/communique/release-commit@f15a0595252d3ef3b58cf1c48d82680421cc0917 # v1.19.0
+      - uses: jdx/communique/release-commit@v1.19.0
         id: release
         with:
           branch: ${{ inputs.branch }}

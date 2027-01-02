@@ -1,4 +1,5 @@
 [tools]
+gh-actions-lock = "latest"
 git-cliff = "2"
 hk = { version = "latest", minimum_release_age = "0s" }
 cargo-binstall = "latest"
@@ -55,3 +56,14 @@ run = ["cargo clippy -- -D warnings", "cargo fmt -- --check"]
 
 [tasks.pre-commit]
 depends = ["lint"]
+
+[upgrade_prs]
+extends = "git::https://github.com/jdx/workflows.git//upgrade-prs.toml"
+schedule = "thursday"
+
+# Review changes to the coverage task's tarpaulin version.
+[upgrade_prs.groups.coverage]
+tools = ["cargo:cargo-tarpaulin"]
+include_task_tools = true
+bump = true
+automerge = false

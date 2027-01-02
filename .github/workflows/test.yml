@@ -26,12 +26,12 @@ jobs:
       matrix:
         platform: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: jdx/mise-action@v5.7.0
       - run: cargo clippy -- -D warnings
       - run: cargo fmt -- --check
       - run: cargo test --lib --tests
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@v7.0.1
         with:
           # The baseline below is the merge commit's base-branch parent.
           fetch-depth: 0
@@ -78,7 +78,7 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
       - name: Check that the title allows the API changes
         if: steps.title.outputs.release-type
-        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
+        uses: obi1kenobi/cargo-semver-checks-action@v2.10
         with:
           baseline-rev: HEAD^1
           release-type: ${{ steps.title.outputs.release-type }}
@@ -88,7 +88,7 @@ jobs:
       # changes for the next one.
       - name: Check that the version of the release allows its API changes
         if: inputs.publish
-        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
+        uses: obi1kenobi/cargo-semver-checks-action@v2.10
 
   test-ci:
     runs-on: ubuntu-latest
