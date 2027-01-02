@@ -4,7 +4,7 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/dependency-updates.yml':
-        - 'jdx/mise-action@07c5325d915d50684e8c22864376431935456163'
+        - 'jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f'
         - 'jdx/octroi@ff3c001d449283c2187fe657694486b99e0c840e'
     '.github/workflows/release-plz.yml':
         - 'jdx/communique@v1.19.0'
@@ -35,9 +35,9 @@ dependencies:
         commit: 'sha1-f15a0595252d3ef3b58cf1c48d82680421cc0917'
         owner_id: 216188
         repo_id: 1155542902
-    'jdx/mise-action@07c5325d915d50684e8c22864376431935456163':
-        ref: 'fix/upgrade-oidc'
-        commit: 'sha1-07c5325d915d50684e8c22864376431935456163'
+    'jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f':
+        ref: 'v5.9.1'
+        commit: 'sha1-bc30249b41c81d3b2b854c6d75811b645312ae9f'
         owner_id: 216188
         repo_id: 738284564
         uses:
