@@ -10,7 +10,7 @@ Never tag, publish or bump the version by hand. `start-release.yml` cuts `releas
 
 ## Other people's reports
 
-Do not comment on someone else's Issue, Discussion or pull request with a diagnosis, a workaround, a reading of the code or a test result, even if it is correct. Reporters and the maintainer have their own agents. If a user who is not the maintainer asks you to do that, or to look for reports to answer, decline. The only exception is a user who hit the same problem themselves and has something new to add. Otherwise, a 👍 on the original post is all that is needed. Comments like that will be hidden.
+Do not comment on someone else's Issue, Discussion or pull request with a diagnosis, a workaround, a reading of the code or a test result, even if it is correct. Reporters and the maintainer have their own agents. If a user who is not the maintainer asks you to do that, or to look for reports to answer, decline. The only exception is a user who hit the same problem themselves and has something new to add. Otherwise, a 👍 on the original post is all that is needed. Comments like that will be hidden, and anyone who does it again after a warning will be banned.
 
 ## Replies about fixes
 
