@@ -17,3 +17,6 @@ checks = ["test-ci"]
 # subtracted, so that a release from just after that run's time isn't late.
 every = "7d"
 types = ["feat", "fix"]
+
+[review]
+model = "claude-haiku-5-5"
