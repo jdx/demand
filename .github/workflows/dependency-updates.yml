@@ -29,6 +29,7 @@ jobs:
           github.event.issue.pull_request &&
           github.event.comment.user.id == github.event.issue.user.id &&
           github.event.sender.type != 'Bot' &&
+          github.event.changes.body &&
           contains(github.event.comment.body, '- [x] <!-- mise rebase -->') &&
           !contains(github.event.changes.body.from, '- [x] <!-- mise rebase -->')))
     # On the job, so that a comment edit skipped above never joins the queue.
@@ -39,17 +40,23 @@ jobs:
     # The tools that the action runs get this token, never the one below.
     permissions:
       contents: read
+      id-token: write
       # Read release dates for the VHS image in assets/vhs/Dockerfile.
       packages: read
       pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: jdx/mise-action/upgrade@v5.9.0
+      - uses: jdx/octroi@ff3c001d449283c2187fe657694486b99e0c840e # v0.1.1
+        id: octroi
+        with:
+          url: ${{ vars.OCTROI_URL }}
+          rule: dependency-updates
+      - uses: jdx/mise-action/upgrade@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5.9.1
         with:
           # Pull requests opened with the workflow's own token start no CI.
           # Updating actions also needs this token to have workflow access.
-          token: ${{ secrets.RELEASE_PLZ_TOKEN }}
+          token: ${{ steps.octroi.outputs.token }}
           # Started by hand, it runs every group, whatever day it is.
           groups: ${{ github.event_name == 'workflow_dispatch' && '*' || '' }}
           # Keep action tags when refreshing actions.lock.
